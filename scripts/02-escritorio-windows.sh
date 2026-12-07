@@ -87,7 +87,10 @@ EOF
     chmod 0644 /etc/X11/xorg.conf.d/00-keyboard.conf
 
     # Herramientas de 0 MB RAM en reposo y guía rápida de usuario
+    install_file "${REPO_ROOT}/tools/ui_theme.py" /usr/local/lib/linux-liviano/ui_theme.py 0644
+    install_file "${REPO_ROOT}/tools/sha256_check.py" /usr/local/lib/linux-liviano/sha256_check.py 0644
     install_file "${REPO_ROOT}/tools/sha256-check.sh" /usr/local/bin/sha256-check 0755
+    install_file "${REPO_ROOT}/tools/sha256-check.desktop" /usr/share/applications/sha256-check.desktop 0644
     install_file "${REPO_ROOT}/tools/selector_simbolos.py" /usr/local/bin/selector-simbolos 0755
     install_file "${REPO_ROOT}/tools/selector-simbolos.desktop" /usr/share/applications/selector-simbolos.desktop 0644
     install_file "${REPO_ROOT}/tools/toggle_touchpad.sh" /usr/local/bin/toggle-touchpad 0755
@@ -96,6 +99,8 @@ EOF
     install_file "${REPO_ROOT}/tools/asistente_local.py" /usr/local/bin/asistente-local 0755
     install_file "${REPO_ROOT}/tools/asistente-local.svg" /usr/share/icons/hicolor/scalable/apps/asistente-local.svg 0644
     install_file "${REPO_ROOT}/tools/asistente-local.desktop" /usr/share/applications/asistente-local.desktop 0644
+    install_file "${REPO_ROOT}/tools/centro_utilidades.py" /usr/local/bin/centro-utilidades 0755
+    install_file "${REPO_ROOT}/tools/centro-utilidades.desktop" /usr/share/applications/centro-utilidades.desktop 0644
     install_file "${REPO_ROOT}/docs/MANUAL_USUARIO.md" /usr/local/share/doc/linux-liviano/MANUAL_USUARIO.md 0644
     cat > /usr/share/applications/manual-linux-liviano.desktop <<'EOF'
 [Desktop Entry]

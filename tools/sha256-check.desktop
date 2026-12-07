@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Verificar Integridad (SHA-256)
+Comment=Calcula y compara la huella SHA-256 de archivos descargados
+Exec=/usr/local/bin/sha256-check
+Icon=security-medium
+Terminal=false
+Categories=Utility;Security;
+StartupNotify=true
+Keywords=sha256;hash;verificar;integridad;descarga;

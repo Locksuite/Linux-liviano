@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Conversor y Herramientas de Archivos
+Comment=Convierte Word/ODT/EPUB/HTML, mejora PDFs (OCR/clave), optimiza fotos y limpia metadatos
+Exec=/usr/local/bin/herramientas-archivos
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;Office;
+StartupNotify=true
+Keywords=pandoc;convertir;word;odt;epub;pdf;ocrmypdf;qpdf;mat2;exif;codificacion;

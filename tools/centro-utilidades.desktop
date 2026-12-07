@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Centro de Utilidades
+Comment=Panel unificado estilo Windows para abrir todas las herramientas y utilidades offline
+Exec=/usr/local/bin/centro-utilidades
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;Utility;
+StartupNotify=true
+Keywords=panel;control;utilidades;herramientas;windows;centro;

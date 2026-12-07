@@ -22,7 +22,23 @@ main() {
 
     apt_install \
         python3 python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 \
-        git timeshift
+        git timeshift \
+        testdisk gddrescue partclone rsync htop inxi cryptsetup dpkg-dev
+
+    local rescue_gui_pkgs=()
+    for opt_pkg in gnome-disk-utility grsync apt-offline; do
+        if apt_pkg_available "$opt_pkg"; then
+            rescue_gui_pkgs+=("$opt_pkg")
+        fi
+    done
+    if apt_pkg_available hardinfo2; then
+        rescue_gui_pkgs+=(hardinfo2)
+    elif apt_pkg_available hardinfo; then
+        rescue_gui_pkgs+=(hardinfo)
+    fi
+    if [[ "${#rescue_gui_pkgs[@]}" -gt 0 ]]; then
+        apt_install_no_recommends "${rescue_gui_pkgs[@]}"
+    fi
 
     # Preparar ~/mis-apps/ con plantilla Tkinter/Web y guía para agentes IA
     local apps_dir="${home_dir}/mis-apps"
@@ -66,12 +82,19 @@ PYEOF
     # Desactivar cualquier cron automático residual de Timeshift
     rm -f /etc/cron.d/timeshift-hourly /etc/cron.d/timeshift-boot 2>/dev/null || true
 
-    # Instalar monitor bajo demanda Estado del Sistema y helper Polkit de mantenimiento (0 MB RAM en reposo)
+    # Instalar monitor bajo demanda Estado del Sistema, Rescate, Paquetes Offline y helper Polkit (0 MB RAM en reposo)
     install_file "${REPO_ROOT}/tools/estado_sistema.py" /usr/local/bin/estado-sistema 0755
     install_file "${REPO_ROOT}/tools/estado-sistema.desktop" /usr/share/applications/estado-sistema.desktop 0644
+    install_file "${REPO_ROOT}/tools/rescate_discos.py" /usr/local/bin/rescate-discos 0755
+    install_file "${REPO_ROOT}/tools/rescate-discos.desktop" /usr/share/applications/rescate-discos.desktop 0644
+    install_file "${REPO_ROOT}/tools/paquetes_offline.py" /usr/local/bin/paquetes-offline 0755
+    install_file "${REPO_ROOT}/tools/paquetes-offline.desktop" /usr/share/applications/paquetes-offline.desktop 0644
     install_file "${REPO_ROOT}/tools/linux_liviano_maint.sh" /usr/local/bin/linux-liviano-maint 0755 root:root
     install_file "${REPO_ROOT}/config/polkit-linux-liviano-maint.policy" \
         /usr/share/polkit-1/actions/org.local.linux-liviano-maint.policy 0644 root:root
+
+    mkdir -p "${home_dir}/paquetes-offline"
+    chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/paquetes-offline"
 
     local launcher5_dir="${home_dir}/.config/xfce4/panel/launcher-5"
     mkdir -p "$launcher5_dir"

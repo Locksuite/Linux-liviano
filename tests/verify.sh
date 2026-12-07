@@ -251,7 +251,9 @@ done
 
 for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check \
     selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad probar-camara linux-liviano-maint asistente-local \
-    tesseract qrencode ffmpeg pdfunite gs ncdu smartctl; do
+    centro-utilidades buscador-contenido herramientas-archivos calendario-hebreo rescate-discos paquetes-offline \
+    tesseract qrencode zbarimg ffmpeg pdfunite gs ncdu smartctl \
+    rg fdfind pdfgrep fzf fdupes dos2unix pandoc exiftool qpdf rsync htop inxi testdisk photorec; do
     if command -v "$bin" >/dev/null 2>&1; then
         pass "Ejecutable presente: $bin"
     else
@@ -259,13 +261,22 @@ for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-
     fi
 done
 
-for opt_bin in pdfarranger baobab keepassxc simple-scan arandr xzoom; do
+for opt_bin in pdfarranger baobab keepassxc simple-scan arandr xzoom \
+    meld gnumeric sqlitebrowser ghex xournalpp qalculate-gtk zim ocrmypdf mat2 \
+    simplescreenrecorder gnome-disks grsync hardinfo2 hdate apt-offline; do
     if command -v "$opt_bin" >/dev/null 2>&1; then
         pass "Utilidad opcional presente: $opt_bin"
     else
         warn "Utilidad opcional no detectada: $opt_bin"
     fi
 done
+
+USER_HOME_DIR="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+if [[ -f "${USER_HOME_DIR}/.config/qalculate/qalculate-gtk.cfg" ]] && grep -q 'fetch_exchange_rates_at_startup=0' "${USER_HOME_DIR}/.config/qalculate/qalculate-gtk.cfg"; then
+    pass "Qalculate configurado 100% offline (sin buscar tasas al abrir)"
+else
+    warn "Falta configuración offline de Qalculate en ${USER_HOME_DIR}/.config/qalculate/qalculate-gtk.cfg"
+fi
 
 if systemctl is-active --quiet smartd 2>/dev/null; then
     fail "El daemon smartd está corriendo en segundo plano (debe estar desactivado para usar 0% CPU)"

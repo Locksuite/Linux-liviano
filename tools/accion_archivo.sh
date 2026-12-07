@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Acciones rápidas bajo demanda para Thunar: PDF, imágenes y multimedia (0% CPU en reposo).
+# Acciones rápidas bajo demanda para Thunar: PDF, imágenes, documentos y multimedia (0% CPU en reposo).
 
 set -euo pipefail
 
@@ -70,6 +70,43 @@ cmd_pdf_comprimir() {
     done
 }
 
+cmd_pdf_ocr() {
+    if [[ "$#" -lt 1 ]]; then
+        exit 1
+    fi
+    if ! command -v ocrmypdf >/dev/null 2>&1; then
+        notify_user "Hacer PDF buscable" "Falta instalar ocrmypdf."
+        exit 1
+    fi
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        local out_file
+        out_file="$(unique_path "${f%.pdf}_buscable.pdf")"
+        notify_user "OCR en curso" "Agregando texto buscable a $(basename "$f")..."
+        ocrmypdf -l spa+eng --skip-text "$f" "$out_file" >/dev/null 2>&1 || true
+        if [[ -s "$out_file" ]]; then
+            notify_user "PDF buscable listo" "Guardado en: $(basename "$out_file")"
+        else
+            notify_user "OCR PDF" "No se pudo procesar $(basename "$f")."
+        fi
+    done
+}
+
+cmd_meta_limpiar() {
+    if [[ "$#" -lt 1 ]]; then
+        exit 1
+    fi
+    if ! command -v mat2 >/dev/null 2>&1; then
+        notify_user "Limpiar metadatos" "Falta instalar mat2."
+        exit 1
+    fi
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        mat2 "$f" >/dev/null 2>&1 || true
+    done
+    notify_user "Metadatos limpiados" "Se guardaron copias limpias (*.cleaned.*) en la misma carpeta."
+}
+
 choose_image_preset() {
     python3 - <<'PYEOF'
 import tkinter as tk
@@ -78,7 +115,7 @@ from tkinter import ttk
 choice = [""]
 root = tk.Tk()
 root.title("Convertir / Reducir Imagen")
-root.geometry("330x220")
+root.geometry("360x240")
 root.resizable(False, False)
 
 frame = ttk.Frame(root, padding=12)
@@ -118,8 +155,13 @@ cmd_img_convertir() {
         notify_user "Convertir imagen" "Falta python3-pil."
         exit 1
     fi
-    local preset
-    preset="$(choose_image_preset)"
+    local preset=""
+    if [[ "${1:-}" == "--preset" && "$#" -ge 3 ]]; then
+        preset="$2"
+        shift 2
+    else
+        preset="$(choose_image_preset)"
+    fi
     [[ -n "$preset" ]] || exit 0
 
     python3 - "$preset" "$@" <<'PYEOF'
@@ -223,7 +265,7 @@ cmd_media_comprimir() {
 
 usage() {
     cat <<'EOF'
-Uso: accion-archivo <pdf-unir|pdf-comprimir|img-convertir|media-audio|media-comprimir> <archivos...>
+Uso: accion-archivo <pdf-unir|pdf-comprimir|pdf-ocr|meta-limpiar|img-convertir|media-audio|media-comprimir> <archivos...>
 EOF
 }
 
@@ -237,6 +279,8 @@ shift
 case "$subcmd" in
     pdf-unir) cmd_pdf_unir "$@" ;;
     pdf-comprimir) cmd_pdf_comprimir "$@" ;;
+    pdf-ocr) cmd_pdf_ocr "$@" ;;
+    meta-limpiar) cmd_meta_limpiar "$@" ;;
     img-convertir) cmd_img_convertir "$@" ;;
     media-audio) cmd_media_audio "$@" ;;
     media-comprimir) cmd_media_comprimir "$@" ;;

@@ -15,9 +15,14 @@ sys.path.insert(0, str(REPO_ROOT / "panel-whitelist"))
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 import asistente_core  # noqa: E402
+import buscador_contenido  # noqa: E402
+import calendario_hebreo  # noqa: E402
+import centro_utilidades  # noqa: E402
 import compartir_wifi  # noqa: E402
 import estado_sistema  # noqa: E402
+import herramientas_archivos  # noqa: E402
 import selector_simbolos  # noqa: E402
+import sha256_check  # noqa: E402
 import whitelist_core  # noqa: E402
 import whitelist_presets  # noqa: E402
 
@@ -427,6 +432,116 @@ class TestZeroCpuTools(unittest.TestCase):
             self.assertEqual(serve_dir_d, root_dir.resolve())
             self.assertEqual(url_d, "http://192.168.1.50:8088/")
 
+        wifi_payload = compartir_wifi.build_wifi_qr_payload("MiRed", "Clave123")
+        self.assertEqual(wifi_payload, "WIFI:T:WPA;S:MiRed;P:Clave123;;")
+        ok_qr, _msg_qr = compartir_wifi.decode_qr_image(Path("/no-existe-qr.png"))
+        self.assertFalse(ok_qr)
+
+    def test_sha256_check_and_comparison(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "archivo.bin"
+            sample.write_bytes(b"hola mundo")
+            digest = sha256_check.compute_sha256(sample)
+            self.assertEqual(len(digest), 64)
+            self.assertEqual(sha256_check.compare_hash(digest, digest.upper() + "  archivo.bin"), "match")
+            self.assertEqual(sha256_check.compare_hash(digest, "0" * 64), "mismatch")
+            self.assertEqual(sha256_check.compare_hash(digest, "   "), "empty")
+
+    def test_buscador_contenido_office_duplicates_and_trash(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root_dir = Path(tmp)
+            docx_file = root_dir / "informe.docx"
+            with zipfile.ZipFile(docx_file, "w") as zf:
+                zf.writestr("word/document.xml", "<w:p><w:t>Presupuesto anual aprobado 2027</w:t></w:p>")
+
+            txt1 = root_dir / "nota1.txt"
+            txt2 = root_dir / "nota1_copia.txt"
+            txt1.write_text("contenido identico para deduplicar", encoding="utf-8")
+            txt2.write_text("contenido identico para deduplicar", encoding="utf-8")
+
+            hits = buscador_contenido.search_content(root_dir, "presupuesto", scope="office")
+            self.assertEqual(len(hits), 1)
+            self.assertEqual(hits[0].path.name, "informe.docx")
+
+            by_name = buscador_contenido.search_by_name(root_dir, name_query="nota1", ext_filter=".txt")
+            self.assertEqual(len(by_name), 2)
+
+            dups = buscador_contenido.find_duplicates(root_dir, min_kb=0)
+            self.assertEqual(len(dups), 1)
+            self.assertEqual(len(dups[0].paths), 2)
+
+            # También probar búsqueda DOCX desde asistente_core
+            a = asistente_core.LocalAssistant(home_dir=root_dir)
+            r_docx = a.handle("busca donde dice presupuesto")
+            self.assertEqual(r_docx.intent, "files_content")
+            self.assertEqual(r_docx.items[0]["title"], "informe.docx")
+
+    def test_herramientas_archivos_encoding_and_unique_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "hebreo.txt"
+            # "שלום" en Windows-1255 (cp1255)
+            p.write_bytes("שלום".encode("cp1255"))
+            ok, _msg, out = herramientas_archivos.convert_text_encoding(p, "cp1255_utf8")
+            self.assertTrue(ok)
+            assert out is not None
+            self.assertEqual(out.read_text(encoding="utf-8"), "שלום")
+
+            crlf = Path(tmp) / "win.txt"
+            crlf.write_bytes(b"linea1\r\nlinea2\r\n")
+            ok2, _msg2, out2 = herramientas_archivos.convert_text_encoding(crlf, "dos2unix")
+            self.assertTrue(ok2)
+            assert out2 is not None
+            self.assertEqual(out2.read_bytes(), b"linea1\nlinea2\n")
+
+    def test_calendario_hebreo_and_zmanim(self) -> None:
+        from datetime import date
+
+        # Fechas verificadas para 5787
+        rh = calendario_hebreo.gregorian_to_hebrew(date(2026, 9, 12))
+        self.assertEqual((rh.year, rh.month, rh.day), (5787, 7, 1))
+        self.assertEqual(calendario_hebreo.hebrew_to_gregorian(rh), date(2026, 9, 12))
+
+        chanukah = calendario_hebreo.gregorian_to_hebrew(date(2026, 12, 7))
+        self.assertEqual((chanukah.year, chanukah.month, chanukah.day), (5787, 9, 27))
+        self.assertIn("Jánuca (Día 3)", calendario_hebreo.get_jewish_holidays(date(2026, 12, 7)))
+        self.assertEqual(calendario_hebreo.get_parasha_for_shabbat(date(2026, 12, 12)), "Miketz")
+
+        pesach = calendario_hebreo.gregorian_to_hebrew(date(2027, 4, 22))
+        self.assertEqual((pesach.year, pesach.month, pesach.day), (5787, 1, 15))
+        self.assertIn("Pésaj (Día 1)", calendario_hebreo.get_jewish_holidays(date(2027, 4, 22)))
+
+        zmanim = dict(calendario_hebreo.compute_zmanim_list(date(2026, 12, 7), -34.6037, -58.3816, -3.0, 18))
+        self.assertIn("Netz HaJamá (Salida del sol)", zmanim)
+        self.assertIn("Shkiá (Puesta del sol)", zmanim)
+        self.assertNotEqual(zmanim["Shkiá (Puesta del sol)"], "--:--")
+
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "tools" / "calendario_hebreo.py"), "--cli", "--date", "2026-12-07"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("27 de Kislev de 5787", proc.stdout)
+
+    def test_centro_utilidades_catalog_and_cli(self) -> None:
+        self.assertGreaterEqual(len(centro_utilidades.TOOL_CATALOG), 20)
+        qr_hits = centro_utilidades.filter_tools("qr")
+        self.assertTrue(any(it.id == "compartir-wifi" for it in qr_hits))
+        pdf_hits = centro_utilidades.filter_tools("", "PDF y Documentos")
+        self.assertTrue(all(it.category == "PDF y Documentos" for it in pdf_hits))
+
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "tools" / "centro_utilidades.py"), "--list"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("Calendario Hebreo", proc.stdout)
+
 
 class TestAsistenteLocal(unittest.TestCase):
     def test_calc_percentages_and_unit_conversions(self) -> None:
@@ -568,14 +683,66 @@ class TestAsistenteLocal(unittest.TestCase):
             self.assertEqual(r_cdn.intent, "kb_help")
             self.assertTrue(any("whitelist-manager" in str(act.payload) for act in r_cdn.actions))
 
+            r_heb = a.handle("cuando es shabat o zmanim calendario hebreo")
+            self.assertEqual(r_heb.intent, "kb_help")
+            self.assertTrue(any("calendario-hebreo" in str(act.payload) for act in r_heb.actions))
+
         import asistente_local
         import tkinter as tk
         try:
             app = asistente_local.AssistantWindow(initial_query="15% de 48000")
         except tk.TclError:
             self.skipTest("Sin entorno gráfico disponible para Tk.")
-        app.root.after(200, app.root.destroy)
+        app.root.after(250, app.close)
         app.run()
+
+    def test_all_zero_cpu_guis_render_cleanly(self) -> None:
+        import tkinter as tk
+
+        try:
+            probe = tk.Tk()
+            probe.destroy()
+        except tk.TclError:
+            self.skipTest("Sin entorno gráfico disponible para Tk.")
+
+        smoke_script = """
+import gc, sys, tkinter as tk
+sys.path.insert(0, sys.argv[1])
+import estado_sistema, compartir_wifi, selector_simbolos, sha256_check
+import buscador_contenido, herramientas_archivos, calendario_hebreo
+import rescate_discos, paquetes_offline, centro_utilidades, asistente_local
+
+orig_mainloop = tk.Tk.mainloop
+def _auto_close(win, n=0):
+    win.update()
+    win.after(120, win.destroy)
+    orig_mainloop(win, n)
+tk.Tk.mainloop = _auto_close
+
+for name, fn in [
+    ('estado_sistema', estado_sistema.launch_gui),
+    ('compartir_wifi', compartir_wifi.launch_gui),
+    ('selector_simbolos', selector_simbolos.launch_picker),
+    ('sha256_check', lambda: sha256_check.launch_gui([])),
+    ('buscador_contenido', buscador_contenido.launch_gui),
+    ('herramientas_archivos', herramientas_archivos.launch_gui),
+    ('calendario_hebreo', calendario_hebreo.launch_gui),
+    ('rescate_discos', rescate_discos.launch_gui),
+    ('paquetes_offline', paquetes_offline.launch_gui),
+    ('centro_utilidades', centro_utilidades.launch_gui),
+    ('asistente_local', lambda: asistente_local.AssistantWindow(initial_query='ver atajos').run()),
+]:
+    rc = fn()
+    assert rc == 0, f'{name} rc={rc}'
+    gc.collect()
+"""
+        proc = subprocess.run(
+            [sys.executable, "-c", smoke_script, str(REPO_ROOT / "tools")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
 
 if __name__ == "__main__":

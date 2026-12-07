@@ -9,15 +9,17 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 | Atajo | Acción |
 |---|---|
 | `Win` (Super) o `Ctrl + Esc` | Abre el menú **Inicio** con buscador inmediato |
-| `Win + A` | Abre el **Asistente Local Offline** (0 MB en reposo) |
+| `Win + U` | Abre el **Centro de Utilidades** (todas las herramientas ordenadas por categoría) |
+| `Win + A` | Abre el **Asistente Local Offline** (`0 MB` en reposo) |
 | `Win + E` | Abre el explorador de archivos (**Thunar**) |
+| `Win + F` | Buscador instantáneo por nombre (**FSearch**) |
+| `Win + S` | **Buscador Avanzado** (texto dentro de PDFs/Word y archivos duplicados) |
 | `Win + V` | Abre el historial del portapapeles (**Clipman**) |
 | `Win + L` | Bloquea la pantalla al instante |
 | `Win + D` | Muestra/oculta el escritorio |
 | `Win + Flecha Izq / Der` | Acopla la ventana a mitad de pantalla (Aero Snap) |
 | `Win + Flecha Arriba / Abajo` | Maximiza o minimiza la ventana actual |
 | `Alt + Espacio` o `Win + R` | Lanzador rápido de programas |
-| `Win + F` | Buscador instantáneo de archivos en toda la PC (**FSearch**) |
 | `Win + .` | Selector instantáneo de **Emojis y Símbolos** (`✓`, `→`, `₪`, `€`, etc.) |
 | `Win + Shift + T` | **OCR de pantalla:** seleccioná un área y copia el texto al portapapeles |
 | `Win + Alt + T` | Activa o desactiva el **Touchpad** al instante |
@@ -33,7 +35,7 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 1. Abrí **Inicio → LockSuite — Gestor de Lista Blanca**.
 2. Ingresá la **contraseña secreta de administrador (`root`)**.
-3. **Servicios preconfigurados en 1 clic:** en la sección **📋 Lista Blanca** tenés 25 tarjetas listas (Gmail, Google Drive, Docs, Photos, Meet, Traductor, Zoom, Sefaria, HebrewBooks, AlHaTorah, Kol Halashon, Otzar, Hebcal, MyZmanim, Prog, Mitmachim, Kore, JDN, Mercado Pago, ARCA, Mi Argentina, etc.). Tocá **Permitir ...** (y luego **Abrir ↗** para entrar directo sin pasar por portadas bloqueadas) o **Bloquear ...** según necesites. El buscador de Google y Gemini siguen bloqueados por el **Bloqueo fijo**.
+3. **Servicios preconfigurados en 1 clic:** en la sección **📋 Lista Blanca** tenés 25 tarjetas listas (Gmail, Google Drive, Docs, Photos, Meet, Traductor, Zoom, Sefaria, HebrewBooks, AlHaTorah, Kol Halashon, Otzar, Hebcal, MyZmanim, Prog, Mitmachim, Kore, JDN, Mercado Pago, ARCA, Mi Argentina, etc.). Tocá **Permitir ...** (y luego **Abrir ↗** para entrar directo sin pasar por portadas bloqueadas) o **Bloquear ...** según necesites. El buscador de Google y Gemini siguen bloqueados igual por el **Bloqueo fijo**.
 4. **Agregar un dominio manual:** tocá **+ Agregar Dominio**, escribí la URL o patrón (`ejemplo.com`, `*.ejemplo.com`, `=www.ejemplo.com`) y elegí el paquete de destino (ej. `Personalizados`).
 5. **Si un sitio aprobado carga roto (sin imágenes o estilos):**
    - Abrí **🔍 Bloqueados Recientes**, elegí la ventana **Últimos 30 seg** y tocá **Actualizar registro**.
@@ -46,23 +48,28 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 - **Quick Share (Android ↔ Notebook):** abrí **Open QuickShare** desde el menú Inicio (no corre en segundo plano para ahorrar RAM). También podés hacer clic derecho sobre cualquier archivo en Thunar → **Enviar por Quick Share**.
 - **LocalSend (Android / iPhone / Windows ↔ Notebook):** abrí **LocalSend** desde el menú Inicio en ambos dispositivos conectados al mismo Wi-Fi.
-- **Compartir por Wi-Fi con QR (sin instalar apps en el celular):** hacé clic derecho sobre cualquier carpeta o archivo → **Compartir por Wi-Fi (QR)** (o abrí **Inicio → Compartir por Wi-Fi y QR**). Se abre solo mientras la ventana está abierta y permite también generar códigos QR offline.
+- **Compartir por Wi-Fi y Centro QR (sin instalar apps en el celular):** hacé clic derecho sobre cualquier carpeta o archivo → **Compartir por Wi-Fi (QR)** (o abrí **Inicio → Compartir por Wi-Fi y QR**). Además de compartir por navegador local, permite generar QRs (incluso de red Wi-Fi) y **leer códigos QR** desde la pantalla, una foto o la cámara (`zbar`).
 - **Desde otra PC por SSH/SFTP:** abrí **Inicio → Estado del Sistema**, copiá el comando `sftp usuario@IP` y conectate con WinSCP, FileZilla o terminal en la misma red Wi-Fi.
 
 ---
 
 ## 4. Herramientas Extras de 0 MB en Reposo
 
-- **Estado del Sistema:** muestra RAM real, compresión zRAM, disco libre, temperatura de CPU, batería, IP LAN y el semáforo de servicios. Incluye botones bajo demanda para **Salud SMART** (ver estado del disco con clave `root`), **Analizar Disco** (`baobab`/`ncdu`) y **Liberar Espacio** (miniaturas, papelera y caché APT).
-- **Asistente Local Offline (`Win + A` o Inicio → Asistente Local):** ayuda interactiva sin internet ni consumo en reposo (`0 MB` cerrado, `~20 MB` en uso). Busca archivos por nombre/fecha/contenido, detecta archivos pesados y duplicados, ordena carpetas con vista previa y botón **Deshacer**, cambia a modo oscuro/claro o letra grande en XFCE, diagnostica por qué la PC está lenta, hace cálculos/conversiones, guarda notas rápidas y genera resúmenes extractivos de TXT/PDF.
-- **Clic derecho en Thunar:** *Abrir terminal aquí*, *Buscar archivos aquí (Catfish)*, *Copiar ruta*, *Enviar por Quick Share*, *Calcular huella SHA-256*, *Extraer texto (OCR) al portapapeles*, *Unir PDFs seleccionados*, *Comprimir PDF (liviano)*, *Redimensionar / convertir imagen*, *Extraer audio de video (MP3)*, *Comprimir video para enviar* y *Compartir por Wi-Fi (QR)*.
-- **PDFs, libros, escáner y contraseñas offline:** **PDF Arranger** (unir/dividir/rotar páginas PDF sin internet), **Escáner de Documentos (`simple-scan`)**, impresora virtual **PDF (`CUPS-PDF`)**, visor `.djvu` / `.epub`, **KeePassXC** (gestor de contraseñas offline), **Cuentagotas (`gcolor3`)**, **Probar Cámara Web** y **ARandR** (proyector o segundo monitor).
+- **Centro de Utilidades (`Win + U` o Inicio → Centro de Utilidades):** panel unificado estilo Windows con buscador y categorías para abrir cualquier herramienta sin recordar nombres técnicos.
+- **Estado del Sistema:** muestra RAM real, zRAM, disco libre con barras visuales, temperatura de CPU, batería, IP LAN y servicios. Incluye **Salud SMART**, **Discos (`gnome-disks`)**, **Info Hardware (`hardinfo2`)**, **Analizar Disco (`baobab`/`ncdu`)** y **Liberar Espacio**.
+- **Asistente Local Offline (`Win + A` o Inicio → Asistente Local):** busca archivos (incluidos `.docx`/`.odt`/`.epub` y PDF), detecta pesados/duplicados, ordena carpetas con **Deshacer**, cambia modo oscuro/claro o letra grande, diagnostica rendimiento, calcula, guarda notas y resume TXT/PDF.
+- **Buscador Avanzado y Duplicados (`Win + S`):** busca texto dentro de PDFs (`pdfgrep`), Word/ODT/EPUB y código (`ripgrep`), filtra por tamaño/extensión (`fdfind`) y envía copias repetidas (`fdupes`) a la **Papelera** con seguridad.
+- **Conversor y Herramientas de Archivos (y clic derecho en Thunar):**
+  - *Herramientas PDF:* anotar/firmar (**Xournal++**), reordenar/rotar (**PDF Arranger**), unir, comprimir, hacer PDF buscable (**OCRmyPDF**) y proteger/quitar clave (**qpdf**).
+  - *Convertir y Limpiar:* convertir entre Word/ODT/EPUB/HTML/Markdown (**Pandoc**), comparar 2 archivos/carpetas (**Meld**), reducir/optimizar fotos (**PIL**, `jpegoptim`, `optipng`), limpiar metadatos privados (**MAT2**), ver EXIF (**ExifTool**), pasar textos Windows-1255/1252 a UTF-8 y verificar **SHA-256** con comparación visual.
+- **Productividad y Offline diario:** **Calendario Hebreo y Zmanim** (fecha, Parashá, festividades y horarios solares 100% offline), **Zim** (cuaderno de notas estilo OneNote), **Qalculate!** (calculadora científica y unidades offline), **Gnumeric** (planilla CSV/XLS rápida), **KeePassXC** (contraseñas y códigos 2FA/TOTP offline), **SimpleScreenRecorder** (grabar pantalla), **Escáner (`simple-scan`)**, impresora PDF (`CUPS-PDF`), **SQLite Browser**, **GHex** y **ARandR**.
 - **Programas propios en `~/mis-apps/`:** usá `~/mis-apps/crear-app.sh <nombre>` para crear apps livianas en Python Tkinter o web local (`127.0.0.1`) sin permisos `root`.
 
 ---
 
-## 5. Respaldos y Recuperación
+## 5. Respaldos, Discos y Paquetes Sin Internet
 
-- **Antes de un cambio grande:** abrí **Timeshift** desde el menú Inicio (pedirá contraseña `root`) y tocá **Crear** para guardar un punto de restauración manual en modo RSYNC. No hace copias automáticas para no gastar RAM ni llenar el disco.
+- **Rescate de Archivos y Discos (Inicio → Rescate de Archivos y Discos):** acceso guiado a **Discos (`gnome-disks`)** para formatear USBs o grabar ISOs, **Grsync** para respaldos incrementales a disco externo, **Timeshift** manual y **PhotoRec / TestDisk** para recuperar archivos borrados o particiones (también incluye `ddrescue` y `partclone`).
+- **Paquetes Sin Internet (Inicio → Paquetes Sin Internet (.deb)):** permite instalar archivos `.deb` guardados en `~/paquetes-offline/` o generar pedidos `.sig` con **`apt-offline`** para actualizar desde otra PC vía pendrive.
 - **En caso de emergencia en el arranque:** si necesitás editar parámetros de **GRUB**, presioná `e` en el menú de arranque e ingresá el usuario `admin` y la contraseña secreta de administrador.
 - **Recomendación física adicional:** configurá también una contraseña de supervisor en el BIOS/UEFI de la notebook y desactivá el arranque libre desde USB.

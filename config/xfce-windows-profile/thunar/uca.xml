@@ -23,20 +23,40 @@
     <directories/>
   </action>
   <action>
-    <icon>edit-copy</icon>
-    <name>Copiar ruta al portapapeles</name>
+    <icon>system-search</icon>
+    <name>Buscar texto adentro / duplicados</name>
     <submenu></submenu>
-    <unique-id>1700000003-3</unique-id>
-    <command>printf '%s' %f | xclip -selection clipboard</command>
-    <description>Copia la ruta completa del archivo o carpeta</description>
+    <unique-id>1700000013-13</unique-id>
+    <command>/usr/local/bin/buscador-contenido %f</command>
+    <description>Busca contenido dentro de PDFs/Word/texto o archivos duplicados en esta carpeta</description>
     <range>*</range>
     <patterns>*</patterns>
     <directories/>
-    <audio-files/>
+  </action>
+  <action>
+    <icon>meld</icon>
+    <name>Comparar archivos / carpetas (Meld)</name>
+    <submenu></submenu>
+    <unique-id>1700000014-14</unique-id>
+    <command>/usr/local/bin/herramientas-archivos --meld %F</command>
+    <description>Compara lado a lado diferencias entre archivos o carpetas</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <directories/>
+    <text-files/>
+    <other-files/>
+  </action>
+  <action>
+    <icon>edit-select-all</icon>
+    <name>Extraer texto (OCR) al portapapeles</name>
+    <submenu></submenu>
+    <unique-id>1700000006-6</unique-id>
+    <command>/usr/local/bin/ocr-captura %f</command>
+    <description>Lee el texto de una imagen o PDF escaneado y lo copia al portapapeles</description>
+    <range>*</range>
+    <patterns>*.png;*.PNG;*.jpg;*.JPG;*.jpeg;*.JPEG;*.webp;*.WEBP;*.bmp;*.tif;*.tiff;*.pdf;*.PDF</patterns>
     <image-files/>
     <other-files/>
-    <text-files/>
-    <video-files/>
   </action>
   <action>
     <icon>send-to</icon>
@@ -54,14 +74,15 @@
     <video-files/>
   </action>
   <action>
-    <icon>dialog-information</icon>
-    <name>Calcular huella SHA-256</name>
+    <icon>network-wireless</icon>
+    <name>Compartir por Wi-Fi (QR)</name>
     <submenu></submenu>
-    <unique-id>1700000005-5</unique-id>
-    <command>/usr/local/bin/sha256-check %F</command>
-    <description>Verifica la integridad SHA-256 del archivo seleccionado</description>
+    <unique-id>1700000012-12</unique-id>
+    <command>/usr/local/bin/compartir-wifi %f</command>
+    <description>Comparte esta carpeta o archivo en red local con código QR</description>
     <range>*</range>
     <patterns>*</patterns>
+    <directories/>
     <audio-files/>
     <image-files/>
     <other-files/>
@@ -69,21 +90,49 @@
     <video-files/>
   </action>
   <action>
-    <icon>edit-select-all</icon>
-    <name>Extraer texto (OCR) al portapapeles</name>
+    <icon>edit-copy</icon>
+    <name>Copiar ruta al portapapeles</name>
     <submenu></submenu>
-    <unique-id>1700000006-6</unique-id>
-    <command>/usr/local/bin/ocr-captura %f</command>
-    <description>Lee el texto de una imagen o PDF escaneado y lo copia al portapapeles</description>
+    <unique-id>1700000003-3</unique-id>
+    <command>printf '%s' %f | xclip -selection clipboard</command>
+    <description>Copia la ruta completa del archivo o carpeta</description>
     <range>*</range>
-    <patterns>*.png;*.PNG;*.jpg;*.JPG;*.jpeg;*.JPEG;*.webp;*.WEBP;*.bmp;*.tif;*.tiff;*.pdf;*.PDF</patterns>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
     <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+
+  <!-- Submenú: Herramientas PDF -->
+  <action>
+    <icon>application-pdf</icon>
+    <name>Anotar / Firmar PDF (Xournal++)</name>
+    <submenu>Herramientas PDF</submenu>
+    <unique-id>1700000015-15</unique-id>
+    <command>xournalpp %f</command>
+    <description>Escribe, resalta o firma encima de este PDF</description>
+    <range>*</range>
+    <patterns>*.pdf;*.PDF</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>application-pdf</icon>
+    <name>Reordenar / Dividir páginas (PDF Arranger)</name>
+    <submenu>Herramientas PDF</submenu>
+    <unique-id>1700000016-16</unique-id>
+    <command>pdfarranger %F</command>
+    <description>Rota, quita o reorganiza páginas de PDF visualmente</description>
+    <range>*</range>
+    <patterns>*.pdf;*.PDF</patterns>
     <other-files/>
   </action>
   <action>
     <icon>application-pdf</icon>
     <name>Unir PDFs seleccionados</name>
-    <submenu></submenu>
+    <submenu>Herramientas PDF</submenu>
     <unique-id>1700000007-7</unique-id>
     <command>/usr/local/bin/accion-archivo pdf-unir %F</command>
     <description>Combina dos o más PDFs en un único archivo</description>
@@ -94,7 +143,7 @@
   <action>
     <icon>application-pdf</icon>
     <name>Comprimir PDF (liviano)</name>
-    <submenu></submenu>
+    <submenu>Herramientas PDF</submenu>
     <unique-id>1700000008-8</unique-id>
     <command>/usr/local/bin/accion-archivo pdf-comprimir %F</command>
     <description>Reduce el peso de PDFs pesados manteniendo buena lectura</description>
@@ -103,12 +152,59 @@
     <other-files/>
   </action>
   <action>
+    <icon>application-pdf</icon>
+    <name>Hacer PDF buscable (OCRmyPDF)</name>
+    <submenu>Herramientas PDF</submenu>
+    <unique-id>1700000017-17</unique-id>
+    <command>/usr/local/bin/accion-archivo pdf-ocr %F</command>
+    <description>Agrega capa de texto seleccionable a PDFs escaneados</description>
+    <range>*</range>
+    <patterns>*.pdf;*.PDF</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>security-medium</icon>
+    <name>Proteger / Quitar clave / Reparar PDF</name>
+    <submenu>Herramientas PDF</submenu>
+    <unique-id>1700000018-18</unique-id>
+    <command>/usr/local/bin/herramientas-archivos --tab 1 %f</command>
+    <description>Abre las opciones avanzadas de PDF (qpdf y OCRmyPDF)</description>
+    <range>*</range>
+    <patterns>*.pdf;*.PDF</patterns>
+    <other-files/>
+  </action>
+
+  <!-- Submenú: Convertir y Limpiar -->
+  <action>
+    <icon>accessories-text-editor</icon>
+    <name>Convertir documento (Word / ODT / EPUB / HTML)</name>
+    <submenu>Convertir y Limpiar</submenu>
+    <unique-id>1700000019-19</unique-id>
+    <command>/usr/local/bin/herramientas-archivos --tab 0 %f</command>
+    <description>Convierte documentos entre Word, LibreOffice, EPUB, HTML y Markdown</description>
+    <range>*</range>
+    <patterns>*.docx;*.DOCX;*.odt;*.ODT;*.epub;*.EPUB;*.md;*.MD;*.html;*.HTML;*.htm;*.rtf;*.txt</patterns>
+    <text-files/>
+    <other-files/>
+  </action>
+  <action>
     <icon>image-x-generic</icon>
-    <name>Redimensionar / convertir imagen</name>
-    <submenu></submenu>
+    <name>Redimensionar / Optimizar imagen</name>
+    <submenu>Convertir y Limpiar</submenu>
     <unique-id>1700000009-9</unique-id>
-    <command>/usr/local/bin/accion-archivo img-convertir %F</command>
-    <description>Convierte entre JPG/PNG/WebP o achica imágenes para enviar más rápido</description>
+    <command>/usr/local/bin/herramientas-archivos --tab 2 %F</command>
+    <description>Convierte JPG/PNG, achica tamaño u optimiza peso sin perder calidad</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <image-files/>
+  </action>
+  <action>
+    <icon>camera-photo</icon>
+    <name>Leer código QR de esta imagen</name>
+    <submenu>Convertir y Limpiar</submenu>
+    <unique-id>1700000020-20</unique-id>
+    <command>/usr/local/bin/compartir-wifi --leer-qr %f</command>
+    <description>Decodifica el código QR o de barras y lo copia al portapapeles</description>
     <range>*</range>
     <patterns>*</patterns>
     <image-files/>
@@ -116,7 +212,7 @@
   <action>
     <icon>audio-x-generic</icon>
     <name>Extraer audio de video (MP3)</name>
-    <submenu></submenu>
+    <submenu>Convertir y Limpiar</submenu>
     <unique-id>1700000010-10</unique-id>
     <command>/usr/local/bin/accion-archivo media-audio %F</command>
     <description>Extrae la pista de audio sin recodificar el video</description>
@@ -127,7 +223,7 @@
   <action>
     <icon>video-x-generic</icon>
     <name>Comprimir video para enviar</name>
-    <submenu></submenu>
+    <submenu>Convertir y Limpiar</submenu>
     <unique-id>1700000011-11</unique-id>
     <command>/usr/local/bin/accion-archivo media-comprimir %F</command>
     <description>Reduce resolución/peso del video a MP4 liviano</description>
@@ -136,15 +232,41 @@
     <video-files/>
   </action>
   <action>
-    <icon>network-wireless</icon>
-    <name>Compartir por Wi-Fi (QR)</name>
-    <submenu></submenu>
-    <unique-id>1700000012-12</unique-id>
-    <command>/usr/local/bin/compartir-wifi %f</command>
-    <description>Comparte esta carpeta o archivo en red local con código QR</description>
+    <icon>edit-clear</icon>
+    <name>Limpiar metadatos privados (MAT2)</name>
+    <submenu>Convertir y Limpiar</submenu>
+    <unique-id>1700000021-21</unique-id>
+    <command>/usr/local/bin/accion-archivo meta-limpiar %F</command>
+    <description>Crea copia sin ubicación GPS, cámara ni autor oculto</description>
     <range>*</range>
     <patterns>*</patterns>
-    <directories/>
+    <image-files/>
+    <other-files/>
+    <audio-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>accessories-character-map</icon>
+    <name>Ver EXIF / Corregir codificación (Win-1255 → UTF-8)</name>
+    <submenu>Convertir y Limpiar</submenu>
+    <unique-id>1700000022-22</unique-id>
+    <command>/usr/local/bin/herramientas-archivos --tab 3 %f</command>
+    <description>Muestra metadatos EXIF o corrige texto hebreo/latino y saltos CRLF</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <image-files/>
+    <text-files/>
+    <other-files/>
+  </action>
+  <action>
+    <icon>dialog-information</icon>
+    <name>Calcular y verificar huella SHA-256</name>
+    <submenu>Convertir y Limpiar</submenu>
+    <unique-id>1700000005-5</unique-id>
+    <command>/usr/local/bin/sha256-check %F</command>
+    <description>Verifica la integridad SHA-256 del archivo seleccionado</description>
+    <range>*</range>
+    <patterns>*</patterns>
     <audio-files/>
     <image-files/>
     <other-files/>

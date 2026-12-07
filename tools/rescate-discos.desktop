@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Rescate de Archivos y Discos
+Comment=Discos USB, respaldos Grsync, Timeshift y recuperación PhotoRec/TestDisk
+Exec=/usr/local/bin/rescate-discos
+Icon=drive-harddisk
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true
+Keywords=discos;rescate;photorec;testdisk;grsync;usb;respaldo;timeshift;

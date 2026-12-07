@@ -13,6 +13,12 @@ import socket
 import subprocess
 import sys
 
+TOOLS_DIR = Path(__file__).resolve().parent
+LIB_DIR = Path("/usr/local/lib/linux-liviano")
+for _cand_dir in (TOOLS_DIR, LIB_DIR):
+    if _cand_dir.is_dir() and str(_cand_dir) not in sys.path:
+        sys.path.insert(0, str(_cand_dir))
+
 SERVICES = [
     ("squid", "Proxy Lista Blanca"),
     ("nftables", "Firewall"),
@@ -311,96 +317,182 @@ def format_cli(snap: SystemSnapshot) -> str:
     return "\n".join(lines)
 
 
+def _draw_bar(canvas: object, pct: float) -> None:
+    import tkinter as tk
+
+    assert isinstance(canvas, tk.Canvas)
+    canvas.delete("all")
+    w = max(120, canvas.winfo_width() or 180)
+    h = 8
+    canvas.create_rectangle(0, 0, w, h, fill="#E2E8F0", outline="")
+    clamped = max(0.0, min(100.0, pct))
+    fill_w = int((w * clamped) / 100.0)
+    color = "#10B981" if clamped < 70 else ("#F59E0B" if clamped < 88 else "#DC2626")
+    if fill_w > 0:
+        canvas.create_rectangle(0, 0, fill_w, h, fill=color, outline="")
+
+
 def launch_gui() -> int:
     import tkinter as tk
     from tkinter import messagebox, ttk
+    import ui_theme
 
     root = tk.Tk()
-    root.title("Estado del Sistema — Linux-liviano")
-    root.geometry("640x560")
-    root.minsize(560, 480)
+    root.title("Estado del Sistema — Linux Liviano")
+    root.geometry("820x640")
+    root.minsize(680, 540)
+    root.configure(bg=ui_theme.BG_APP)
+    ui_theme.apply_base_style(root)
 
-    style = ttk.Style(root)
-    try:
-        style.theme_use("clam")
-    except tk.TclError:
-        pass
+    status_var = tk.StringVar(value="Listo • 0 MB de consumo cuando esta ventana está cerrada.")
 
-    main_frame = ttk.Frame(root, padding=12)
-    main_frame.pack(fill=tk.BOTH, expand=True)
+    def _header_right(box: tk.Frame) -> None:
+        ui_theme.make_button(
+            box,
+            "🔄 Actualizar",
+            lambda: refresh(),
+            variant="secondary",
+            padx=10,
+            pady=5,
+            font_size=8,
+        ).pack()
 
-    hw_frame = ttk.LabelFrame(main_frame, text="Recursos, Red y Transferencia LAN", padding=10)
-    hw_frame.pack(fill=tk.X, pady=(0, 10))
+    ui_theme.make_header(
+        root,
+        "Estado del Sistema",
+        "Monitor liviano bajo demanda · RAM, disco, temperatura, red LAN y mantenimiento",
+        icon="📊",
+        right_widget_factory=_header_right,
+    )
 
-    ram_var = tk.StringVar()
-    zram_var = tk.StringVar()
-    disk_var = tk.StringVar()
+    body = tk.Frame(root, bg=ui_theme.BG_APP, padx=16, pady=14)
+    body.pack(fill=tk.BOTH, expand=True)
+
+    # Fila 1: 3 tarjetas visuales con barra de progreso
+    kpi_row = tk.Frame(body, bg=ui_theme.BG_APP)
+    kpi_row.pack(fill=tk.X, pady=(0, 12))
+    for c in range(3):
+        kpi_row.columnconfigure(c, weight=1, uniform="kpi")
+
+    ram_val_var = tk.StringVar()
+    ram_sub_var = tk.StringVar()
+    zram_val_var = tk.StringVar()
+    zram_sub_var = tk.StringVar()
+    disk_val_var = tk.StringVar()
+    disk_sub_var = tk.StringVar()
+
+    ram_card, ram_in = ui_theme.make_card(kpi_row, padx=14, pady=12)
+    ram_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+    tk.Label(ram_in, text="Memoria RAM", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 9)).pack(anchor="w")
+    tk.Label(ram_in, textvariable=ram_val_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 15, "bold")).pack(anchor="w", pady=(2, 2))
+    ram_bar = tk.Canvas(ram_in, height=8, bg=ui_theme.BG_CARD, highlightthickness=0)
+    ram_bar.pack(fill=tk.X, pady=(4, 4))
+    tk.Label(ram_in, textvariable=ram_sub_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(anchor="w")
+
+    zram_card, zram_in = ui_theme.make_card(kpi_row, padx=14, pady=12)
+    zram_card.grid(row=0, column=1, sticky="nsew", padx=4)
+    tk.Label(zram_in, text="Compresión zRAM", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 9)).pack(anchor="w")
+    tk.Label(zram_in, textvariable=zram_val_var, bg=ui_theme.BG_CARD, fg=ui_theme.BG_PRIMARY, font=(ui_theme.FONT_UI, 15, "bold")).pack(anchor="w", pady=(2, 2))
+    tk.Label(zram_in, textvariable=zram_sub_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=210, justify=tk.LEFT).pack(anchor="w", pady=(6, 0))
+
+    disk_card, disk_in = ui_theme.make_card(kpi_row, padx=14, pady=12)
+    disk_card.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+    tk.Label(disk_in, text="Disco Principal (/)", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 9)).pack(anchor="w")
+    tk.Label(disk_in, textvariable=disk_val_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 15, "bold")).pack(anchor="w", pady=(2, 2))
+    disk_bar = tk.Canvas(disk_in, height=8, bg=ui_theme.BG_CARD, highlightthickness=0)
+    disk_bar.pack(fill=tk.X, pady=(4, 4))
+    tk.Label(disk_in, textvariable=disk_sub_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(anchor="w")
+
+    # Fila 2: Hardware y Transferencia LAN
+    info_card, info_in = ui_theme.make_card(body, padx=14, pady=10)
+    info_card.pack(fill=tk.X, pady=(0, 12))
+
     temp_var = tk.StringVar()
     bat_var = tk.StringVar()
     sftp_var = tk.StringVar()
 
-    for label, var in (
-        ("RAM real:", ram_var),
-        ("zRAM (zstd):", zram_var),
-        ("Disco (/):", disk_var),
-        ("Temperatura:", temp_var),
-        ("Batería:", bat_var),
-    ):
-        row = ttk.Frame(hw_frame)
-        row.pack(fill=tk.X, pady=2)
-        ttk.Label(row, text=label, width=14, font=("Sans", 9, "bold")).pack(side=tk.LEFT)
-        ttk.Label(row, textvariable=var).pack(side=tk.LEFT)
+    meta_row = tk.Frame(info_in, bg=ui_theme.BG_CARD)
+    meta_row.pack(fill=tk.X, pady=(0, 8))
+    tk.Label(meta_row, text="🌡️ Temperatura:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 9, "bold")).pack(side=tk.LEFT)
+    tk.Label(meta_row, textvariable=temp_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9)).pack(side=tk.LEFT, padx=(6, 18))
+    tk.Label(meta_row, text="🔋 Batería:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 9, "bold")).pack(side=tk.LEFT)
+    tk.Label(meta_row, textvariable=bat_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9)).pack(side=tk.LEFT, padx=(6, 0))
 
-    sftp_row = ttk.Frame(hw_frame)
-    sftp_row.pack(fill=tk.X, pady=(6, 0))
-    ttk.Label(sftp_row, text="SFTP LAN:", width=14, font=("Sans", 9, "bold")).pack(side=tk.LEFT)
-    sftp_entry = ttk.Entry(sftp_row, textvariable=sftp_var, state="readonly")
+    sftp_row = tk.Frame(info_in, bg=ui_theme.BG_CARD)
+    sftp_row.pack(fill=tk.X)
+    tk.Label(sftp_row, text="📡 Transferencia SFTP LAN:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 9, "bold")).pack(side=tk.LEFT, padx=(0, 8))
+    sftp_entry = ttk.Entry(sftp_row, textvariable=sftp_var, state="readonly", font=(ui_theme.FONT_MONO, 9))
     sftp_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
 
     def copy_sftp() -> None:
-        root.clipboard_clear()
-        root.clipboard_append(sftp_var.get())
-        status_var.set(f"Copiado al portapapeles: {sftp_var.get()}")
+        ui_theme.copy_clipboard(sftp_var.get(), root)
+        status_var.set(f"✓ Copiado al portapapeles: {sftp_var.get()}")
 
-    ttk.Button(sftp_row, text="Copiar comando SFTP", command=copy_sftp).pack(side=tk.RIGHT)
+    ui_theme.make_button(sftp_row, "📋 Copiar", copy_sftp, variant="primary", padx=10, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(
+        sftp_row,
+        "📶 Wi-Fi QR",
+        lambda: subprocess.Popen(["compartir-wifi"], start_new_session=True) if shutil.which("compartir-wifi") else None,
+        variant="secondary",
+        padx=10,
+        pady=4,
+        font_size=8,
+    ).pack(side=tk.LEFT)
 
-    svc_frame = ttk.LabelFrame(main_frame, text="Servicios del Sistema", padding=8)
-    svc_frame.pack(fill=tk.BOTH, expand=True)
+    # Fila 3: Servicios del Sistema
+    svc_card, svc_in = ui_theme.make_card(body, padx=14, pady=10)
+    svc_card.pack(fill=tk.BOTH, expand=True, pady=(0, 12))
+    tk.Label(svc_in, text="Servicios Activos de Seguridad y Hardware", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 10, "bold"), anchor="w").pack(fill=tk.X, pady=(0, 6))
 
-    tree = ttk.Treeview(svc_frame, columns=("unit", "desc", "state"), show="headings", height=9)
+    tree = ttk.Treeview(svc_in, columns=("unit", "desc", "state"), show="headings", height=8)
     tree.heading("unit", text="Servicio")
     tree.heading("desc", text="Función")
     tree.heading("state", text="Estado")
-    tree.column("unit", width=165)
-    tree.column("desc", width=250)
-    tree.column("state", width=110, anchor=tk.CENTER)
+    tree.column("unit", width=180)
+    tree.column("desc", width=340)
+    tree.column("state", width=130, anchor=tk.CENTER)
     tree.pack(fill=tk.BOTH, expand=True)
 
-    tree.tag_configure("ok", foreground="#166534")
-    tree.tag_configure("bad", foreground="#991b1b")
-    tree.tag_configure("neutral", foreground="#4b5563")
+    tree.tag_configure("ok", foreground=ui_theme.FG_OK)
+    tree.tag_configure("bad", foreground=ui_theme.FG_ERR)
+    tree.tag_configure("neutral", foreground=ui_theme.FG_MUTED)
 
-    bottom = ttk.Frame(main_frame, padding=(0, 8, 0, 0))
-    bottom.pack(fill=tk.X)
-    status_var = tk.StringVar(value="Listo.")
-    ttk.Label(bottom, textvariable=status_var).pack(side=tk.LEFT)
+    # Fila 4: Acciones bajo demanda
+    actions_row = tk.Frame(body, bg=ui_theme.BG_APP)
+    actions_row.pack(fill=tk.X)
 
     def show_smart() -> None:
         status_var.set("Consultando S.M.A.R.T. del disco...")
         root.update_idletasks()
         report = run_smart_check()
-        messagebox.showinfo("Salud S.M.A.R.T. del Disco", report, parent=root)
+        dlg = tk.Toplevel(root)
+        dlg.title("Salud S.M.A.R.T. del Disco")
+        dlg.geometry("620x400")
+        dlg.configure(bg=ui_theme.BG_APP)
+        dlg.transient(root)
+        ui_theme.make_header(dlg, "Salud S.M.A.R.T. del Disco", "Diagnóstico físico de unidades sin demonios en segundo plano", icon="🩺")
+        box = tk.Frame(dlg, bg=ui_theme.BG_APP, padx=14, pady=12)
+        box.pack(fill=tk.BOTH, expand=True)
+        txt = tk.Text(box, font=(ui_theme.FONT_MONO, 9), bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, wrap=tk.WORD, bd=1, relief=tk.SOLID)
+        txt.insert("1.0", report)
+        txt.configure(state=tk.DISABLED)
+        txt.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+        btns = tk.Frame(box, bg=ui_theme.BG_APP)
+        btns.pack(fill=tk.X)
+        ui_theme.make_button(btns, "📋 Copiar reporte", lambda: ui_theme.copy_clipboard(report, dlg), variant="primary", padx=12, pady=5).pack(side=tk.LEFT)
+        ui_theme.make_button(btns, "Cerrar", dlg.destroy, variant="secondary", padx=14, pady=5).pack(side=tk.RIGHT)
         status_var.set("Listo.")
 
-    def open_disk_analyzer() -> None:
-        if shutil.which("baobab"):
-            subprocess.Popen(["baobab", str(Path.home())], start_new_session=True)
-            status_var.set("Abriendo Analizador de Disco...")
-        elif shutil.which("ncdu") and shutil.which("xfce4-terminal"):
-            subprocess.Popen(["xfce4-terminal", "-e", f"ncdu {Path.home()}"], start_new_session=True)
-            status_var.set("Abriendo ncdu en terminal...")
-        else:
-            messagebox.showwarning("Sin analizador", "Instalá baobab o ncdu.", parent=root)
+    def launch_tool(cmds: list[str], missing_msg: str) -> None:
+        for c in cmds:
+            if shutil.which(c):
+                if c == "ncdu" and shutil.which("xfce4-terminal"):
+                    subprocess.Popen(["xfce4-terminal", "-e", f"ncdu {Path.home()}"], start_new_session=True)
+                else:
+                    subprocess.Popen([c], start_new_session=True)
+                status_var.set(f"Abriendo {c}...")
+                return
+        messagebox.showinfo("Herramienta no instalada", missing_msg, parent=root)
 
     def clean_space() -> None:
         home_dir = Path.home()
@@ -425,43 +517,86 @@ def launch_gui() -> int:
             maint = "/usr/local/bin/linux-liviano-maint"
             if shutil.which("pkexec") and Path(maint).is_file():
                 proc = subprocess.run(["pkexec", maint, "clean-apt"], capture_output=True, text=True, check=False)
-                if proc.returncode == 0:
-                    extra_msg = "\n+ Caché APT y logs limpiados."
-                else:
-                    extra_msg = "\n(Limpieza APT cancelada o fallida.)"
+                extra_msg = "\n+ Caché APT y logs limpiados." if proc.returncode == 0 else "\n(Limpieza APT cancelada o fallida.)"
         refresh()
         messagebox.showinfo("Limpieza completada", f"Se liberaron {freed_mb:.1f} MB del usuario.{extra_msg}", parent=root)
 
+    ui_theme.make_button(actions_row, "🩺 Salud SMART", show_smart, variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(
+        actions_row,
+        "💿 Discos",
+        lambda: launch_tool(["gnome-disks"], "Instalá gnome-disk-utility (Fase 5)."),
+        variant="secondary",
+    ).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(
+        actions_row,
+        "🧩 Info Hardware",
+        lambda: launch_tool(["hardinfo2", "hardinfo"], "Instalá hardinfo2 (Fase 5)."),
+        variant="secondary",
+    ).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(
+        actions_row,
+        "📁 Analizar Disco",
+        lambda: launch_tool(["baobab", "ncdu"], "Instalá baobab o ncdu."),
+        variant="secondary",
+    ).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(
+        actions_row,
+        "⚙️ Tareas",
+        lambda: launch_tool(["xfce4-taskmanager"], "Instalá xfce4-taskmanager."),
+        variant="secondary",
+    ).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(actions_row, "🧹 Liberar Espacio", clean_space, variant="success").pack(side=tk.RIGHT)
+
+    footer = tk.Frame(root, bg=ui_theme.BG_PAGE, padx=16, pady=6)
+    footer.pack(fill=tk.X)
+    tk.Label(footer, textvariable=status_var, bg=ui_theme.BG_PAGE, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), anchor="w").pack(fill=tk.X)
+
+    last_ram_pct = [0.0]
+    last_disk_pct = [0.0]
+
     def refresh() -> None:
         snap = collect_snapshot()
-        ram_var.set(f"{snap.ram_used_mb} MB usados / {snap.ram_available_mb} MB disp. / {snap.ram_total_mb} MB tot.")
+        ram_pct = (snap.ram_used_mb / snap.ram_total_mb * 100.0) if snap.ram_total_mb > 0 else 0.0
+        last_ram_pct[0] = ram_pct
+        ram_val_var.set(f"{snap.ram_used_mb} / {snap.ram_total_mb} MB")
+        ram_sub_var.set(f"{snap.ram_available_mb} MB disponibles ({ram_pct:.0f}% en uso)")
+        _draw_bar(ram_bar, ram_pct)
+
         if snap.zram_orig_mb is not None and snap.zram_compr_mb is not None:
             ratio = f"{snap.zram_ratio:.2f}x" if snap.zram_ratio else "-"
-            zram_var.set(f"{snap.zram_orig_mb:.1f} MB datos -> {snap.zram_compr_mb:.1f} MB RAM ({ratio})")
+            zram_val_var.set(f"{snap.zram_orig_mb:.1f} MB ({ratio})")
+            zram_sub_var.set(f"Ocupa {snap.zram_compr_mb:.1f} MB reales en RAM (zstd)")
         else:
-            zram_var.set("No activo")
-        disk_var.set(f"{snap.disk_free_gb:.1f} GB libres de {snap.disk_total_gb:.1f} GB")
-        temp_var.set(
-            ", ".join(f"{n}: {v:.1f}°C" for n, v in snap.cpu_temps_c) if snap.cpu_temps_c else "No disponible"
-        )
-        bat_var.set(
-            ", ".join(f"{n}: {c} ({s})" for n, c, s in snap.batteries)
-            if snap.batteries
-            else "Sin batería / AC"
-        )
+            zram_val_var.set("Inactivo")
+            zram_sub_var.set("zRAM se activa en Debian Linux")
+
+        disk_used_gb = max(0.0, snap.disk_total_gb - snap.disk_free_gb)
+        disk_pct = (disk_used_gb / snap.disk_total_gb * 100.0) if snap.disk_total_gb > 0 else 0.0
+        last_disk_pct[0] = disk_pct
+        disk_val_var.set(f"{snap.disk_free_gb:.1f} GB libres")
+        disk_sub_var.set(f"Total: {snap.disk_total_gb:.1f} GB ({disk_pct:.0f}% ocupado)")
+        _draw_bar(disk_bar, disk_pct)
+
+        temp_var.set(", ".join(f"{n}: {v:.1f}°C" for n, v in snap.cpu_temps_c) if snap.cpu_temps_c else "No disponible")
+        bat_var.set(", ".join(f"{n}: {c} ({s})" for n, c, s in snap.batteries) if snap.batteries else "Corriente AC / sin batería")
         sftp_var.set(snap.sftp_cmd)
 
         for item in tree.get_children():
             tree.delete(item)
         for unit, desc, state in snap.services:
-            tag = "ok" if state == "active" else ("neutral" if state == "sin-systemd" else "bad")
-            tree.insert("", tk.END, values=(unit, desc, state), tags=(tag,))
+            if state == "active":
+                tag, label = "ok", "● Activo"
+            elif state == "sin-systemd":
+                tag, label = "neutral", "○ Sin systemd"
+            else:
+                tag, label = "bad", f"● {state}"
+            tree.insert("", tk.END, values=(unit, desc, label), tags=(tag,))
         status_var.set("Actualizado.")
 
-    ttk.Button(bottom, text="Actualizar", command=refresh).pack(side=tk.RIGHT)
-    ttk.Button(bottom, text="Liberar Espacio", command=clean_space).pack(side=tk.RIGHT, padx=(0, 6))
-    ttk.Button(bottom, text="Analizar Disco", command=open_disk_analyzer).pack(side=tk.RIGHT, padx=(0, 6))
-    ttk.Button(bottom, text="Salud SMART", command=show_smart).pack(side=tk.RIGHT, padx=(0, 6))
+    ram_bar.bind("<Configure>", lambda _e: _draw_bar(ram_bar, last_ram_pct[0]))
+    disk_bar.bind("<Configure>", lambda _e: _draw_bar(disk_bar, last_disk_pct[0]))
+    root.bind("<Escape>", lambda _e: root.destroy())
     refresh()
     root.mainloop()
     return 0

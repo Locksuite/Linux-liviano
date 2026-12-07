@@ -28,6 +28,7 @@ import subprocess
 import time
 import unicodedata
 from typing import Any
+import zipfile
 
 try:
     from PIL import Image  # type: ignore
@@ -220,6 +221,7 @@ TYPE_FILTER_ALIASES: dict[str, tuple[str, ...]] = {
 TEXT_SEARCH_EXTS = frozenset(
     {".txt", ".md", ".csv", ".log", ".json", ".py", ".sh", ".xml", ".html", ".ini", ".conf"}
 )
+OFFICE_ZIP_EXTS = frozenset({".docx", ".odt", ".epub"})
 
 SKIP_SCAN_DIRS = frozenset(
     {
@@ -240,8 +242,10 @@ WINDOWS_SHORTCUTS_TEXT = "\n".join(
     [
         "Win / Ctrl+Esc  → Abrir Menú Inicio con buscador",
         "Win + A         → Abrir este Asistente Local",
+        "Win + U         → Abrir Centro de Utilidades (todas las apps)",
         "Win + E         → Explorador de archivos (Thunar)",
-        "Win + F         → Buscador instantáneo FSearch",
+        "Win + F         → Buscador instantáneo por nombre (FSearch)",
+        "Win + S         → Buscador dentro de archivos y duplicados",
         "Win + V         → Historial del portapapeles",
         "Win + .         → Selector de emojis y símbolos (✓ → ₪ €)",
         "Win + Shift + T → Extraer texto de la pantalla (OCR)",
@@ -347,6 +351,100 @@ CURATED_RECIPES: list[dict[str, Any]] = [
             "Consultá ~/mis-apps/GUIA_IA.md para ver las plantillas recomendadas."
         ),
         "actions": [("Abrir carpeta ~/mis-apps", "open_folder", {"path": "~/mis-apps"})],
+    },
+    {
+        "id": "compare_convert",
+        "title": "Comparar archivos (Meld) y convertir documentos (Pandoc)",
+        "keywords": "comparar diferencias meld convertir word docx odt epub markdown html pandoc codificacion hebreo",
+        "body": (
+            "• Comparar 2 archivos o carpetas lado a lado: abrí Meld (o clic derecho en Thunar → Comparar con Meld).\n"
+            "• Convertir entre Word (.docx), LibreOffice (.odt), EPUB, HTML y Markdown: abrí Conversor y Herramientas de Archivos."
+        ),
+        "actions": [
+            ("Abrir Conversor de Archivos", "run_cmd", {"cmd": ["herramientas-archivos"]}),
+            ("Abrir Meld", "run_cmd", {"cmd": ["meld"]}),
+        ],
+    },
+    {
+        "id": "pdf_sign_ocr",
+        "title": "Firmar, anotar o hacer buscable un PDF escaneado",
+        "keywords": "firmar anotar dibujar pdf xournalpp buscable ocrmypdf proteger contraseña qpdf",
+        "body": (
+            "• Firmar o escribir encima de un PDF: abrí Xournal++ (o clic derecho en Thunar → Herramientas PDF).\n"
+            "• Hacer que un PDF escaneado permita buscar y copiar texto: clic derecho → Hacer PDF buscable (OCRmyPDF).\n"
+            "• Proteger con clave o reparar un PDF: Herramientas de Archivos → pestaña PDF."
+        ),
+        "actions": [
+            ("Abrir Xournal++ (Firmar/Anotar)", "run_cmd", {"cmd": ["xournalpp"]}),
+            ("Herramientas PDF", "run_cmd", {"cmd": ["herramientas-archivos", "--tab", "1"]}),
+        ],
+    },
+    {
+        "id": "privacy_mat2",
+        "title": "Borrar metadatos ocultos (ubicación/autor) de fotos y PDFs",
+        "keywords": "privacidad metadatos exif gps autor limpiar mat2 exiftool",
+        "body": (
+            "Antes de compartir fotos o documentos podés quitar datos ocultos (GPS, modelo de cámara, autor) con MAT2.\n"
+            "En Thunar hacé clic derecho → Convertir y Limpiar → Limpiar metadatos privados."
+        ),
+        "actions": [("Abrir Limpiador de Metadatos", "run_cmd", {"cmd": ["herramientas-archivos", "--tab", "3"]})],
+    },
+    {
+        "id": "hebrew_zmanim",
+        "title": "Calendario Hebreo, Parashá y Zmanim 100% offline",
+        "keywords": "calendario hebreo fecha hebrea zmanim shabat velas parasha jabad hebcal hdate",
+        "body": (
+            "Abrí Calendario Hebreo y Zmanim para ver la fecha hebrea del día, festividades, parashá de la semana, "
+            "horarios solares (Netz, Shemá, Chatzot, Shkiá, encendido de velas) y conversor de fechas sin internet."
+        ),
+        "actions": [("Abrir Calendario Hebreo", "run_cmd", {"cmd": ["calendario-hebreo"]})],
+    },
+    {
+        "id": "screen_record",
+        "title": "Grabar la pantalla en video offline",
+        "keywords": "grabar pantalla video tutorial captura simplescreenrecorder",
+        "body": "Usá SimpleScreenRecorder desde Inicio o Centro de Utilidades para grabar pantalla/ventana y audio en MP4 sin internet.",
+        "actions": [("Abrir SimpleScreenRecorder", "run_cmd", {"cmd": ["simplescreenrecorder"]})],
+    },
+    {
+        "id": "rescue_disks",
+        "title": "Discos, respaldos externos y recuperar archivos borrados",
+        "keywords": "recuperar borrados photorec testdisk disco formatear usb booteable grsync respaldo",
+        "body": (
+            "• Formatear pendrives o grabar ISO: Discos (gnome-disks).\n"
+            "• Copiar carpetas a disco externo (solo lo nuevo): Grsync.\n"
+            "• Recuperar archivos borrados: abrí Rescate y Discos → PhotoRec."
+        ),
+        "actions": [("Abrir Centro de Rescate y Discos", "run_cmd", {"cmd": ["rescate-discos"]})],
+    },
+    {
+        "id": "qr_read",
+        "title": "Leer códigos QR desde pantalla, foto o cámara",
+        "keywords": "leer escanear qr codigo barras zbar camara",
+        "body": "Abrí Centro Wi-Fi y QR → pestaña Leer QR para decodificar códigos desde una imagen, recorte de pantalla o cámara web.",
+        "actions": [("Abrir Lector de QR", "run_cmd", {"cmd": ["compartir-wifi", "--tab", "2"]})],
+    },
+    {
+        "id": "notes_calc_2fa",
+        "title": "Notas tipo OneNote (Zim), Calculadora científica y 2FA offline",
+        "keywords": "notas wiki zim onenote calculadora unidades qalculate 2fa totp codigos keepassxc",
+        "body": (
+            "• Notas organizadas en cuadernos offline: Zim.\n"
+            "• Calculadora científica y conversor avanzado: Qalculate!.\n"
+            "• Contraseñas y códigos 2FA (TOTP) sin celular: KeePassXC (clic derecho en entrada → TOTP)."
+        ),
+        "actions": [
+            ("Abrir Notas Wiki (Zim)", "run_cmd", {"cmd": ["zim"]}),
+            ("Abrir Qalculate!", "run_cmd", {"cmd": ["qalculate-gtk"]}),
+            ("Abrir KeePassXC", "run_cmd", {"cmd": ["keepassxc"]}),
+        ],
+    },
+    {
+        "id": "offline_debs",
+        "title": "Instalar o preparar paquetes .deb sin internet",
+        "keywords": "paquetes deb instalar offline apt-offline actualizaciones",
+        "body": "Usá Paquetes Sin Internet (.deb) para generar pedidos apt-offline o instalar archivos .deb locales guardados en ~/paquetes-offline/.",
+        "actions": [("Abrir Paquetes Offline (.deb)", "run_cmd", {"cmd": ["paquetes-offline"]})],
     },
 ]
 
@@ -804,8 +902,29 @@ def find_duplicate_files(folder: Path, max_groups: int = 20) -> AssistantResult:
         summary=summary,
         intent="files_duplicates",
         items=items,
-        actions=[ActionButton("Abrir carpeta en Thunar", "open_folder", {"path": str(folder)})],
+        actions=[
+            ActionButton("Abrir Buscador Avanzado", "run_cmd", {"cmd": ["buscador-contenido", str(folder)]}),
+            ActionButton("Abrir carpeta en Thunar", "open_folder", {"path": str(folder)}),
+        ],
     )
+
+
+def _extract_office_zip_text(path: Path) -> str:
+    """Extrae texto plano legible de archivos .docx, .odt o .epub usando solo stdlib."""
+    chunks: list[str] = []
+    with zipfile.ZipFile(path, "r") as zf:
+        for name in zf.namelist():
+            low = name.lower()
+            if low == "word/document.xml" or low == "content.xml" or low.endswith((".xhtml", ".html", ".htm", ".xml")):
+                if low.startswith("[content_types]") or low.startswith("_rels"):
+                    continue
+                try:
+                    raw = zf.read(name).decode("utf-8", errors="replace")
+                except OSError:
+                    continue
+                clean = re.sub(r"<[^>]+>", " ", raw)
+                chunks.append(clean)
+    return "\n".join(chunks)
 
 
 def _extract_search_snippet(path: Path, phrase: str) -> str | None:
@@ -815,6 +934,11 @@ def _extract_search_snippet(path: Path, phrase: str) -> str | None:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
+            return None
+    elif ext in OFFICE_ZIP_EXTS:
+        try:
+            text = _extract_office_zip_text(path)
+        except (OSError, zipfile.BadZipFile):
             return None
     elif ext == ".pdf" and shutil.which("pdftotext"):
         try:
@@ -853,7 +977,7 @@ def search_in_file_contents(folder: Path, phrase: str, limit: int = 20) -> Assis
             if scanned_pdfs >= 200:
                 continue
             scanned_pdfs += 1
-        elif ext not in TEXT_SEARCH_EXTS:
+        elif ext not in TEXT_SEARCH_EXTS and ext not in OFFICE_ZIP_EXTS:
             continue
 
         snippet = _extract_search_snippet(fpath, phrase)
@@ -875,11 +999,14 @@ def search_in_file_contents(folder: Path, phrase: str, limit: int = 20) -> Assis
         summary=(
             f"Encontradas {len(matches)} coincidencias en {folder}."
             if matches
-            else f"No apareció \"{phrase}\" dentro de textos o PDFs en {folder}."
+            else f"No apareció \"{phrase}\" dentro de textos, Word/ODT o PDFs en {folder}."
         ),
         intent="files_content",
         items=matches,
-        actions=[ActionButton("Buscar en toda la PC con Catfish", "run_cmd", {"cmd": ["catfish", str(folder)]})],
+        actions=[
+            ActionButton("Abrir Buscador Avanzado", "run_cmd", {"cmd": ["buscador-contenido", str(folder), phrase]}),
+            ActionButton("Buscar en Catfish", "run_cmd", {"cmd": ["catfish", str(folder)]}),
+        ],
     )
 
 

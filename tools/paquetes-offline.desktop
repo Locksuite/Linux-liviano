@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Paquetes Sin Internet (.deb)
+Comment=Instala archivos .deb locales o prepara actualizaciones USB con apt-offline
+Exec=/usr/local/bin/paquetes-offline
+Icon=system-software-install
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+Keywords=deb;apt-offline;paquetes;offline;instalar;usb;

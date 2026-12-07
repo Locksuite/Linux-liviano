@@ -222,7 +222,8 @@ main() {
     install_freeoffice
 
     local extra_pkgs=()
-    for opt_pkg in 7zip-rar qpdfview-djvu-plugin tesseract-ocr-eng tesseract-ocr-heb hunspell-he; do
+    for opt_pkg in 7zip-rar qpdfview-djvu-plugin tesseract-ocr-eng tesseract-ocr-heb hunspell-he \
+        ripgrep-all rmlint; do
         if apt_pkg_available "$opt_pkg"; then
             extra_pkgs+=("$opt_pkg")
         fi
@@ -248,10 +249,14 @@ main() {
         poppler-utils ghostscript qrencode ffmpeg python3-pil \
         tesseract-ocr tesseract-ocr-spa ncdu \
         mousepad geany plocate fsearch catfish \
+        ripgrep fd-find pdfgrep fzf fdupes \
+        dos2unix convmv recode rename pandoc \
+        libimage-exiftool-perl qpdf optipng jpegoptim trash-cli micro \
         "${extra_pkgs[@]}"
 
     local no_rec_pkgs=()
-    for opt_pkg in pdfarranger baobab keepassxc; do
+    for opt_pkg in pdfarranger baobab keepassxc meld gnumeric sqlitebrowser ghex xournalpp \
+        qalculate-gtk zim ocrmypdf mat2 imagemagick visidata; do
         if apt_pkg_available "$opt_pkg"; then
             no_rec_pkgs+=("$opt_pkg")
         fi
@@ -260,11 +265,22 @@ main() {
         apt_install_no_recommends "${no_rec_pkgs[@]}"
     fi
 
+    # Alias cómodo 'fd' -> 'fdfind' cuando no existe otro binario llamado fd
+    if command -v fdfind >/dev/null 2>&1 && [[ ! -e /usr/local/bin/fd ]]; then
+        ln -sf "$(command -v fdfind)" /usr/local/bin/fd
+    fi
+
     # Optimización de CPU/I/O en Tumbler y mpv
     backup_file /etc/xdg/tumbler/tumbler.rc
     install_file "${REPO_ROOT}/config/tumbler.rc" /etc/xdg/tumbler/tumbler.rc 0644
     backup_file /etc/mpv/mpv.conf
     install_file "${REPO_ROOT}/config/mpv.conf" /etc/mpv/mpv.conf 0644
+
+    # Configurar Qalculate 100% offline (sin buscar tasas ni actualizaciones al abrir)
+    for q_base in "${home_dir}/.config/qalculate" "/etc/skel/.config/qalculate"; do
+        mkdir -p "$q_base"
+        install_file "${REPO_ROOT}/config/qalculate-offline.cfg" "${q_base}/qalculate-gtk.cfg" 0644
+    done
 
     # Utilidades bajo demanda (0% CPU en reposo)
     install_file "${REPO_ROOT}/tools/ocr_captura.sh" /usr/local/bin/ocr-captura 0755
@@ -272,8 +288,12 @@ main() {
     install_file "${REPO_ROOT}/tools/accion_archivo.sh" /usr/local/bin/accion-archivo 0755
     install_file "${REPO_ROOT}/tools/probar_camara.sh" /usr/local/bin/probar-camara 0755
     install_file "${REPO_ROOT}/tools/probar-camara.desktop" /usr/share/applications/probar-camara.desktop 0644
+    install_file "${REPO_ROOT}/tools/buscador_contenido.py" /usr/local/bin/buscador-contenido 0755
+    install_file "${REPO_ROOT}/tools/buscador-contenido.desktop" /usr/share/applications/buscador-contenido.desktop 0644
+    install_file "${REPO_ROOT}/tools/herramientas_archivos.py" /usr/local/bin/herramientas-archivos 0755
+    install_file "${REPO_ROOT}/tools/herramientas-archivos.desktop" /usr/share/applications/herramientas-archivos.desktop 0644
 
-    rm -f "${home_dir}/.config/autostart/"*keepassxc*.desktop 2>/dev/null || true
+    rm -f "${home_dir}/.config/autostart/"*keepassxc*.desktop "${home_dir}/.config/autostart/"*zim*.desktop 2>/dev/null || true
 
     configure_desktop_integrations "$home_dir"
 

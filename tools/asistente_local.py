@@ -20,15 +20,16 @@ for _cand_dir in (TOOLS_DIR, LIB_DIR):
         sys.path.insert(0, str(_cand_dir))
 
 import asistente_core  # noqa: E402
+import ui_theme  # noqa: E402
 
 
-BG_DARK = "#0F172A"
-BG_CARD = "#FFFFFF"
-BG_PAGE = "#F1F5F9"
-ACCENT_BLUE = "#3B82F6"
+BG_DARK = ui_theme.BG_DARK
+BG_CARD = ui_theme.BG_CARD
+BG_PAGE = ui_theme.BG_APP
+ACCENT_BLUE = ui_theme.BG_PRIMARY
 ACCENT_VIOLET = "#8B5CF6"
-TEXT_MAIN = "#0F172A"
-TEXT_MUTED = "#475569"
+TEXT_MAIN = ui_theme.FG_TITLE
+TEXT_MUTED = ui_theme.FG_MUTED
 
 
 def draw_gemini_spark(canvas: tk.Canvas, size: int = 34) -> None:
@@ -120,6 +121,7 @@ class AssistantWindow:
         self.assistant = asistente_core.LocalAssistant()
         self.current_result: asistente_core.AssistantResult | None = None
         self._busy = False
+        self._closed = False
 
         self.root = tk.Tk()
         self.root.title("Asistente Local Offline (Win + A)")
@@ -146,7 +148,8 @@ class AssistantWindow:
             pass
 
         self._build_ui()
-        self.root.bind("<Escape>", lambda _e: self.root.destroy())
+        self.root.bind("<Escape>", lambda _e: self.close())
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         if initial_query:
             self.query_var.set(initial_query)
@@ -184,6 +187,16 @@ class AssistantWindow:
             anchor="w",
         ).pack(fill=tk.X)
 
+        ui_theme.make_button(
+            header,
+            "🧰 Centro de Utilidades",
+            lambda: _run_safe_command(["centro-utilidades"]),
+            variant="secondary",
+            padx=10,
+            pady=5,
+            font_size=8,
+        ).pack(side=tk.RIGHT, padx=(8, 0))
+
         # Barra de consulta
         search_frame = tk.Frame(self.root, bg=BG_PAGE, padx=14, pady=10)
         search_frame.pack(fill=tk.X)
@@ -193,8 +206,8 @@ class AssistantWindow:
         self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
         self.entry.bind("<Return>", lambda _e: self.run_query())
 
-        self.ask_btn = ttk.Button(search_frame, text="Consultar", command=self.run_query)
-        self.ask_btn.pack(side=tk.LEFT, padx=(8, 0), ipady=4)
+        self.ask_btn = ui_theme.make_button(search_frame, "Consultar", self.run_query, variant="primary", padx=14, pady=6, font_size=9)
+        self.ask_btn.pack(side=tk.LEFT, padx=(8, 0))
 
         # Chips rápidos de 1 clic (2 filas de 4 para evitar recortes en fuentes grandes)
         chips_frame = tk.Frame(self.root, bg=BG_PAGE, padx=14)
@@ -261,11 +274,15 @@ class AssistantWindow:
         self.listbox = tk.Listbox(
             list_wrap,
             font=("Sans", 9),
-            activestyle="dotbox",
+            activestyle="none",
+            bg="#F8FAFC",
+            fg=TEXT_MAIN,
             selectbackground="#DBEAFE",
             selectforeground=TEXT_MAIN,
-            bd=1,
-            relief=tk.SOLID,
+            highlightbackground=ui_theme.BORDER_CARD,
+            highlightthickness=1,
+            bd=0,
+            relief=tk.FLAT,
         )
         scrollbar = ttk.Scrollbar(list_wrap, orient=tk.VERTICAL, command=self.listbox.yview)
         self.listbox.configure(yscrollcommand=scrollbar.set)
@@ -312,11 +329,24 @@ class AssistantWindow:
                     summary=str(exc),
                     intent="error",
                 )
-            self.root.after(0, lambda: self._finish_query(res))
+            if not self._closed:
+                try:
+                    self.root.after(0, lambda: self._finish_query(res))
+                except (tk.TclError, RuntimeError):
+                    pass
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
     def _finish_query(self, res: asistente_core.AssistantResult) -> None:
+        if self._closed:
+            return
         self._busy = False
         self.ask_btn.configure(state=tk.NORMAL)
         self._render_result(res)
@@ -336,13 +366,24 @@ class AssistantWindow:
         for w in self.actions_frame.winfo_children():
             w.destroy()
 
-        for act in res.actions:
-            btn = ttk.Button(
-                self.actions_frame,
-                text=act.label,
-                command=lambda a=act: self._execute_action(a),
-            )
-            btn.pack(side=tk.LEFT, padx=(0, 6))
+        if res.actions:
+            row_frame = tk.Frame(self.actions_frame, bg=BG_CARD)
+            row_frame.pack(fill=tk.X)
+            for idx, act in enumerate(res.actions):
+                if idx > 0 and idx % 3 == 0:
+                    row_frame = tk.Frame(self.actions_frame, bg=BG_CARD)
+                    row_frame.pack(fill=tk.X, pady=(6, 0))
+                variant = "primary" if idx == 0 else "secondary"
+                btn = ui_theme.make_button(
+                    row_frame,
+                    act.label,
+                    lambda a=act: self._execute_action(a),
+                    variant=variant,
+                    padx=12,
+                    pady=5,
+                    font_size=8,
+                )
+                btn.pack(side=tk.LEFT, padx=(0, 6))
 
     def _on_item_double_click(self, _event: Any = None) -> None:
         if not self.current_result:

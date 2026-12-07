@@ -69,10 +69,14 @@ class TestRepoIntegrity(unittest.TestCase):
             "panel-whitelist/whitelist-manager.desktop",
             "config/tumbler.rc",
             "config/mpv.conf",
+            "config/qalculate-offline.cfg",
             "config/polkit-linux-liviano-maint.policy",
+            "tools/ui_theme.py",
             "tools/estado_sistema.py",
             "tools/estado-sistema.desktop",
+            "tools/sha256_check.py",
             "tools/sha256-check.sh",
+            "tools/sha256-check.desktop",
             "tools/selector_simbolos.py",
             "tools/selector-simbolos.desktop",
             "tools/ocr_captura.sh",
@@ -89,6 +93,18 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/asistente_local.py",
             "tools/asistente-local.svg",
             "tools/asistente-local.desktop",
+            "tools/buscador_contenido.py",
+            "tools/buscador-contenido.desktop",
+            "tools/herramientas_archivos.py",
+            "tools/herramientas-archivos.desktop",
+            "tools/calendario_hebreo.py",
+            "tools/calendario-hebreo.desktop",
+            "tools/rescate_discos.py",
+            "tools/rescate-discos.desktop",
+            "tools/paquetes_offline.py",
+            "tools/paquetes-offline.desktop",
+            "tools/centro_utilidades.py",
+            "tools/centro-utilidades.desktop",
             "templates/mis-apps/GUIA_IA.md",
             "templates/mis-apps/crear-app.sh",
             "templates/mis-apps/ejemplo-notas/notas.py",
@@ -222,10 +238,27 @@ class TestRepoIntegrity(unittest.TestCase):
 
         ET.parse(REPO_ROOT / "tools/asistente-local.svg")
         whisker_text = (REPO_ROOT / "config/xfce-windows-profile/panel/whiskermenu-1.rc").read_text(encoding="utf-8")
+        self.assertIn("centro-utilidades.desktop", whisker_text)
         self.assertIn("asistente-local.desktop", whisker_text)
         shortcuts_text = (REPO_ROOT / "config/xfce-windows-profile/xfconf/xfce4-keyboard-shortcuts.xml").read_text(encoding="utf-8")
         self.assertIn("&lt;Super&gt;a", shortcuts_text)
         self.assertIn("/usr/local/bin/asistente-local", shortcuts_text)
+        self.assertIn("&lt;Super&gt;u", shortcuts_text)
+        self.assertIn("/usr/local/bin/centro-utilidades", shortcuts_text)
+        self.assertIn("&lt;Super&gt;s", shortcuts_text)
+        self.assertIn("/usr/local/bin/buscador-contenido", shortcuts_text)
+
+        uca_text = (REPO_ROOT / "config/xfce-windows-profile/thunar/uca.xml").read_text(encoding="utf-8")
+        self.assertIn("<submenu>Herramientas PDF</submenu>", uca_text)
+        self.assertIn("<submenu>Convertir y Limpiar</submenu>", uca_text)
+
+        qalc_cfg = (REPO_ROOT / "config/qalculate-offline.cfg").read_text(encoding="utf-8")
+        self.assertIn("fetch_exchange_rates_at_startup=0", qalc_cfg)
+
+        # Verificar que paquetes excluidos / marcados con advertencia NO se instalen
+        scripts_blob = "\n".join(p.read_text(encoding="utf-8") for p in (REPO_ROOT / "scripts").glob("*.sh"))
+        for excluded in ("recoll", "memtest86+", "kiwix-tools", "goldendict", "manpages-es"):
+            self.assertNotIn(excluded, scripts_blob)
 
 
 if __name__ == "__main__":

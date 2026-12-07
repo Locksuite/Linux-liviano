@@ -124,7 +124,7 @@ main() {
         network-manager network-manager-gnome \
         pipewire pipewire-pulse wireplumber pavucontrol xfce4-pulseaudio-plugin \
         cups cups-browsed system-config-printer hplip printer-driver-gutenprint \
-        printer-driver-cups-pdf sane-utils \
+        printer-driver-cups-pdf sane-utils zbar-tools \
         avahi-daemon libnss-mdns \
         bluez blueman libspa-0.2-bluetooth \
         openssh-server
@@ -132,6 +132,14 @@ main() {
     if apt_pkg_available simple-scan; then
         apt_install_no_recommends simple-scan
     fi
+    if apt_pkg_available simplescreenrecorder; then
+        apt_install_no_recommends simplescreenrecorder
+    fi
+    for opt_cal in hdate calcurse remind; do
+        if apt_pkg_available "$opt_cal"; then
+            apt_install_no_recommends "$opt_cal"
+        fi
+    done
 
     # Desactivar daemon saned en reposo (simple-scan usa libsane directamente bajo demanda)
     if command -v systemctl >/dev/null 2>&1; then
@@ -140,6 +148,9 @@ main() {
 
     install_file "${REPO_ROOT}/tools/compartir_wifi.py" /usr/local/bin/compartir-wifi 0755
     install_file "${REPO_ROOT}/tools/compartir-wifi.desktop" /usr/share/applications/compartir-wifi.desktop 0644
+    install_file "${REPO_ROOT}/tools/calendario_hebreo.py" /usr/local/bin/calendario-hebreo 0755
+    install_file "${REPO_ROOT}/tools/calendario-hebreo.desktop" /usr/share/applications/calendario-hebreo.desktop 0644
+    rm -f "${home_dir}/.config/autostart/"*simplescreenrecorder*.desktop 2>/dev/null || true
 
     install_file "${REPO_ROOT}/config/nm-no-connectivity.conf" \
         /etc/NetworkManager/conf.d/20-no-connectivity-check.conf 0644

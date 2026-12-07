@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Buscador Avanzado y Duplicados
+Comment=Busca texto dentro de PDFs, Word y archivos, o limpia copias duplicadas
+Exec=/usr/local/bin/buscador-contenido
+Icon=edit-find
+Terminal=false
+Categories=Utility;FileTools;
+StartupNotify=true
+Keywords=buscar;texto;pdfgrep;ripgrep;duplicados;fdupes;word;
