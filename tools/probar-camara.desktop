@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Probar Cámara Web
+Comment=Abre la cámara web con mpv para verificar imagen antes de una llamada
+Exec=/usr/local/bin/probar-camara
+Icon=camera-web
+Terminal=false
+Categories=AudioVideo;Video;Utility;
+StartupNotify=true
+Keywords=camara;webcam;video;zoom;meet;

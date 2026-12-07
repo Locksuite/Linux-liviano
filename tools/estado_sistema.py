@@ -181,6 +181,69 @@ def check_services() -> list[tuple[str, str, str]]:
     return results
 
 
+def dir_size_bytes(path: Path) -> int:
+    if not path.exists():
+        return 0
+    total = 0
+    try:
+        for entry in path.rglob("*"):
+            if entry.is_file() and not entry.is_symlink():
+                try:
+                    total += entry.stat().st_size
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
+
+
+def clean_user_caches(home_dir: Path | None = None) -> int:
+    base = home_dir or Path.home()
+    freed = 0
+    targets = [
+        base / ".cache" / "thumbnails",
+        base / ".local" / "share" / "Trash" / "files",
+        base / ".local" / "share" / "Trash" / "info",
+    ]
+    for folder in targets:
+        if not folder.exists():
+            continue
+        freed += dir_size_bytes(folder)
+        for child in list(folder.iterdir()):
+            try:
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return freed
+
+
+def run_smart_check() -> str:
+    maint = "/usr/local/bin/linux-liviano-maint"
+    if os.name == "nt":
+        return "Consulta S.M.A.R.T. disponible únicamente en Debian Linux."
+    if os.geteuid() == 0 and Path(maint).is_file():
+        cmd = [maint, "smart"]
+    elif shutil.which("pkexec") and Path(maint).is_file():
+        cmd = ["pkexec", maint, "smart"]
+    elif shutil.which("smartctl"):
+        cmd = ["smartctl", "--scan"]
+    else:
+        return "No se encontró smartmontools / linux-liviano-maint."
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=20)
+        out = (proc.stdout or "").strip()
+        err = (proc.stderr or "").strip()
+        if proc.returncode != 0 and not out:
+            return err or "Operación cancelada o sin permisos."
+        return out or err or "Sin salida de S.M.A.R.T."
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"Error al consultar S.M.A.R.T.: {exc}"
+
+
 def collect_snapshot() -> SystemSnapshot:
     used_mb, avail_mb, total_mb = read_meminfo()
     z_orig, z_compr, z_ratio = read_zram_stats()
@@ -250,12 +313,12 @@ def format_cli(snap: SystemSnapshot) -> str:
 
 def launch_gui() -> int:
     import tkinter as tk
-    from tkinter import ttk
+    from tkinter import messagebox, ttk
 
     root = tk.Tk()
     root.title("Estado del Sistema — Linux-liviano")
-    root.geometry("620x520")
-    root.minsize(540, 440)
+    root.geometry("640x560")
+    root.minsize(560, 480)
 
     style = ttk.Style(root)
     try:
@@ -322,6 +385,53 @@ def launch_gui() -> int:
     status_var = tk.StringVar(value="Listo.")
     ttk.Label(bottom, textvariable=status_var).pack(side=tk.LEFT)
 
+    def show_smart() -> None:
+        status_var.set("Consultando S.M.A.R.T. del disco...")
+        root.update_idletasks()
+        report = run_smart_check()
+        messagebox.showinfo("Salud S.M.A.R.T. del Disco", report, parent=root)
+        status_var.set("Listo.")
+
+    def open_disk_analyzer() -> None:
+        if shutil.which("baobab"):
+            subprocess.Popen(["baobab", str(Path.home())], start_new_session=True)
+            status_var.set("Abriendo Analizador de Disco...")
+        elif shutil.which("ncdu") and shutil.which("xfce4-terminal"):
+            subprocess.Popen(["xfce4-terminal", "-e", f"ncdu {Path.home()}"], start_new_session=True)
+            status_var.set("Abriendo ncdu en terminal...")
+        else:
+            messagebox.showwarning("Sin analizador", "Instalá baobab o ncdu.", parent=root)
+
+    def clean_space() -> None:
+        home_dir = Path.home()
+        est_bytes = (
+            dir_size_bytes(home_dir / ".cache" / "thumbnails")
+            + dir_size_bytes(home_dir / ".local" / "share" / "Trash")
+        )
+        est_mb = est_bytes / (1024 * 1024)
+        also_apt = messagebox.askyesnocancel(
+            "Liberar Espacio",
+            f"Miniaturas y papelera ocupan ~{est_mb:.1f} MB.\n\n"
+            "¿Querés limpiar también la caché de paquetes APT (pedirá clave root)?\n"
+            "• Sí: limpiar usuario + caché APT\n"
+            "• No: limpiar solo miniaturas y papelera",
+            parent=root,
+        )
+        if also_apt is None:
+            return
+        freed_mb = clean_user_caches(home_dir) / (1024 * 1024)
+        extra_msg = ""
+        if also_apt:
+            maint = "/usr/local/bin/linux-liviano-maint"
+            if shutil.which("pkexec") and Path(maint).is_file():
+                proc = subprocess.run(["pkexec", maint, "clean-apt"], capture_output=True, text=True, check=False)
+                if proc.returncode == 0:
+                    extra_msg = "\n+ Caché APT y logs limpiados."
+                else:
+                    extra_msg = "\n(Limpieza APT cancelada o fallida.)"
+        refresh()
+        messagebox.showinfo("Limpieza completada", f"Se liberaron {freed_mb:.1f} MB del usuario.{extra_msg}", parent=root)
+
     def refresh() -> None:
         snap = collect_snapshot()
         ram_var.set(f"{snap.ram_used_mb} MB usados / {snap.ram_available_mb} MB disp. / {snap.ram_total_mb} MB tot.")
@@ -349,6 +459,9 @@ def launch_gui() -> int:
         status_var.set("Actualizado.")
 
     ttk.Button(bottom, text="Actualizar", command=refresh).pack(side=tk.RIGHT)
+    ttk.Button(bottom, text="Liberar Espacio", command=clean_space).pack(side=tk.RIGHT, padx=(0, 6))
+    ttk.Button(bottom, text="Analizar Disco", command=open_disk_analyzer).pack(side=tk.RIGHT, padx=(0, 6))
+    ttk.Button(bottom, text="Salud SMART", command=show_smart).pack(side=tk.RIGHT, padx=(0, 6))
     refresh()
     root.mainloop()
     return 0

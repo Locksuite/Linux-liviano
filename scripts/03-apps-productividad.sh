@@ -108,7 +108,7 @@ find_desktop_basename() {
 configure_desktop_integrations() {
     local home_dir="$1"
 
-    local tm_desk pm_desk pr_desk pdf_desk img_desk vid_desk txt_desk
+    local pdf_desk img_desk vid_desk txt_desk epub_desk
     tm_desk="$(find_desktop_basename '*textmaker*.desktop')"
     pm_desk="$(find_desktop_basename '*planmaker*.desktop')"
     pr_desk="$(find_desktop_basename '*presentations*.desktop')"
@@ -116,6 +116,10 @@ configure_desktop_integrations() {
     img_desk="$(find_desktop_basename '*viewnior*.desktop')"
     vid_desk="$(find_desktop_basename '*celluloid*.desktop')"
     txt_desk="$(find_desktop_basename '*mousepad*.desktop')"
+    epub_desk="$(find_desktop_basename '*fbreader*.desktop')"
+    if [[ -z "$epub_desk" ]]; then
+        epub_desk="$(find_desktop_basename '*mupdf*.desktop')"
+    fi
 
     # Refrescar lanzadores en barra inferior XFCE
     local panel_dir="${home_dir}/.config/xfce4/panel"
@@ -135,13 +139,13 @@ configure_desktop_integrations() {
     mkdir -p "${home_dir}/.config"
     local mime_file="${home_dir}/.config/mimeapps.list"
     python3 - "$mime_file" "${tm_desk:-}" "${pm_desk:-}" "${pr_desk:-}" \
-        "${pdf_desk:-}" "${img_desk:-}" "${vid_desk:-}" "${txt_desk:-}" <<'PYEOF'
+        "${pdf_desk:-}" "${img_desk:-}" "${vid_desk:-}" "${txt_desk:-}" "${epub_desk:-}" <<'PYEOF'
 import configparser
 import sys
 from pathlib import Path
 
 mime_path = Path(sys.argv[1])
-tm, pm, pr, pdf, img, vid, txt = sys.argv[2:9]
+tm, pm, pr, pdf, img, vid, txt, epub = sys.argv[2:10]
 
 cfg = configparser.ConfigParser(interpolation=None)
 cfg.optionxform = str
@@ -173,6 +177,9 @@ if pr:
         d[m] = pr
 if pdf:
     d["application/pdf"] = pdf
+    d["image/vnd.djvu"] = pdf
+if epub:
+    d["application/epub+zip"] = epub
 if img:
     for m in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp"):
         d[m] = img
@@ -215,28 +222,67 @@ main() {
     install_freeoffice
 
     local extra_pkgs=()
-    if apt_pkg_available 7zip-rar; then
-        extra_pkgs+=(7zip-rar)
-    fi
+    for opt_pkg in 7zip-rar qpdfview-djvu-plugin tesseract-ocr-eng tesseract-ocr-heb hunspell-he; do
+        if apt_pkg_available "$opt_pkg"; then
+            extra_pkgs+=("$opt_pkg")
+        fi
+    done
     if apt_pkg_available mtpaint; then
         extra_pkgs+=(mtpaint)
     elif apt_pkg_available drawing; then
         extra_pkgs+=(drawing)
     fi
+    if apt_pkg_available fbreader; then
+        extra_pkgs+=(fbreader)
+    elif apt_pkg_available mupdf; then
+        extra_pkgs+=(mupdf)
+    fi
 
     apt_install \
         fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
+        hunspell-es hunspell-en-us \
         thunar thunar-archive-plugin thunar-volman xarchiver \
         unzip zip 7zip unrar-free tumbler \
         ntfs-3g exfatprogs gvfs gvfs-backends gvfs-fuse udisks2 \
         mpv celluloid viewnior qpdfview \
+        poppler-utils ghostscript qrencode ffmpeg python3-pil \
+        tesseract-ocr tesseract-ocr-spa ncdu \
         mousepad geany plocate fsearch catfish \
         "${extra_pkgs[@]}"
+
+    local no_rec_pkgs=()
+    for opt_pkg in pdfarranger baobab keepassxc; do
+        if apt_pkg_available "$opt_pkg"; then
+            no_rec_pkgs+=("$opt_pkg")
+        fi
+    done
+    if [[ "${#no_rec_pkgs[@]}" -gt 0 ]]; then
+        apt_install_no_recommends "${no_rec_pkgs[@]}"
+    fi
+
+    # Optimización de CPU/I/O en Tumbler y mpv
+    backup_file /etc/xdg/tumbler/tumbler.rc
+    install_file "${REPO_ROOT}/config/tumbler.rc" /etc/xdg/tumbler/tumbler.rc 0644
+    backup_file /etc/mpv/mpv.conf
+    install_file "${REPO_ROOT}/config/mpv.conf" /etc/mpv/mpv.conf 0644
+
+    # Utilidades bajo demanda (0% CPU en reposo)
+    install_file "${REPO_ROOT}/tools/ocr_captura.sh" /usr/local/bin/ocr-captura 0755
+    install_file "${REPO_ROOT}/tools/ocr-captura.desktop" /usr/share/applications/ocr-captura.desktop 0644
+    install_file "${REPO_ROOT}/tools/accion_archivo.sh" /usr/local/bin/accion-archivo 0755
+    install_file "${REPO_ROOT}/tools/probar_camara.sh" /usr/local/bin/probar-camara 0755
+    install_file "${REPO_ROOT}/tools/probar-camara.desktop" /usr/share/applications/probar-camara.desktop 0644
+
+    rm -f "${home_dir}/.config/autostart/"*keepassxc*.desktop 2>/dev/null || true
 
     configure_desktop_integrations "$home_dir"
 
     enable_service_now plocate-updatedb.timer || true
     updatedb >/dev/null 2>&1 || true
+
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
 
     log_ok "Fase 3 completada."
 }

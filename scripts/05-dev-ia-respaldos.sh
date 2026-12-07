@@ -66,9 +66,12 @@ PYEOF
     # Desactivar cualquier cron automático residual de Timeshift
     rm -f /etc/cron.d/timeshift-hourly /etc/cron.d/timeshift-boot 2>/dev/null || true
 
-    # Instalar monitor bajo demanda Estado del Sistema (0 MB RAM en reposo)
+    # Instalar monitor bajo demanda Estado del Sistema y helper Polkit de mantenimiento (0 MB RAM en reposo)
     install_file "${REPO_ROOT}/tools/estado_sistema.py" /usr/local/bin/estado-sistema 0755
     install_file "${REPO_ROOT}/tools/estado-sistema.desktop" /usr/share/applications/estado-sistema.desktop 0644
+    install_file "${REPO_ROOT}/tools/linux_liviano_maint.sh" /usr/local/bin/linux-liviano-maint 0755 root:root
+    install_file "${REPO_ROOT}/config/polkit-linux-liviano-maint.policy" \
+        /usr/share/polkit-1/actions/org.local.linux-liviano-maint.policy 0644 root:root
 
     local launcher5_dir="${home_dir}/.config/xfce4/panel/launcher-5"
     mkdir -p "$launcher5_dir"

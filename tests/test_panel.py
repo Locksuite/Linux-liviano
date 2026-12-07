@@ -14,7 +14,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "panel-whitelist"))
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import compartir_wifi  # noqa: E402
 import estado_sistema  # noqa: E402
+import selector_simbolos  # noqa: E402
 import whitelist_core  # noqa: E402
 import whitelist_presets  # noqa: E402
 
@@ -379,6 +381,50 @@ class TestEstadoSistema(unittest.TestCase):
         self.assertGreaterEqual(snap.ram_total_mb, 0)
         self.assertGreater(snap.disk_total_gb, 0)
         self.assertTrue(snap.sftp_cmd.startswith("sftp "))
+
+    def test_clean_user_caches_and_dir_size(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            thumbs = home / ".cache" / "thumbnails" / "normal"
+            trash = home / ".local" / "share" / "Trash" / "files"
+            keep = home / "Documentos"
+            thumbs.mkdir(parents=True)
+            trash.mkdir(parents=True)
+            keep.mkdir(parents=True)
+            (thumbs / "a.png").write_bytes(b"x" * 1024)
+            (trash / "viejo.txt").write_bytes(b"y" * 2048)
+            (keep / "importante.txt").write_bytes(b"z" * 512)
+
+            freed = estado_sistema.clean_user_caches(home)
+            self.assertEqual(freed, 3072)
+            self.assertFalse((thumbs / "a.png").exists())
+            self.assertFalse((trash / "viejo.txt").exists())
+            self.assertTrue((keep / "importante.txt").exists())
+
+
+class TestZeroCpuTools(unittest.TestCase):
+    def test_selector_simbolos_filter(self) -> None:
+        res_all = selector_simbolos.filter_catalog("")
+        self.assertGreaterEqual(len(res_all), 30)
+        res_shekel = selector_simbolos.filter_catalog("shekel")
+        self.assertEqual(len(res_shekel), 1)
+        self.assertEqual(res_shekel[0][0], "₪")
+        res_cat = selector_simbolos.filter_catalog("", "Flechas/Mate")
+        self.assertTrue(all(item[2] == "Flechas/Mate" for item in res_cat))
+
+    def test_compartir_wifi_build_share_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root_dir = Path(tmp)
+            sample = root_dir / "hola mundo.pdf"
+            sample.write_bytes(b"%PDF-1.4")
+
+            serve_dir_f, url_f = compartir_wifi.build_share_target(sample, "192.168.1.50", 8088)
+            self.assertEqual(serve_dir_f, root_dir.resolve())
+            self.assertEqual(url_f, "http://192.168.1.50:8088/hola%20mundo.pdf")
+
+            serve_dir_d, url_d = compartir_wifi.build_share_target(root_dir, "192.168.1.50", 8088)
+            self.assertEqual(serve_dir_d, root_dir.resolve())
+            self.assertEqual(url_d, "http://192.168.1.50:8088/")
 
 
 if __name__ == "__main__":

@@ -75,11 +75,19 @@ Revivir una **notebook muy vieja y lenta** (procesador débil, ~2 GB de RAM) cre
 - `NetworkManager` sin sondeos externos (`20-no-connectivity-check.conf`, evita ícono `?` falso bajo lista blanca).
 - Bluetooth apagado al arranque (`AutoEnable=false`) hasta activarlo manualmente.
 - Touchpad `libinput` configurado (`30-touchpad.conf`: tapping, scroll 2 dedos, desactivar al escribir).
-- Firefox ESR optimizado para 2 GB (`firefox-lowram.js`, `browser.ml.chat.enabled=false`, fuentes compatibles con Office `carlito`/`caladea`/`liberation`).
+- Firefox ESR optimizado para 2 GB (`firefox-lowram.js`: `general.smoothScroll=false`, `media.autoplay.default=5`, `browser.ml.chat.enabled=false`, fuentes compatibles con Office `carlito`/`caladea`/`liberation`).
 - Página de bloqueo de Squid amigable en español (`squid-error-blocked.html`) y `logrotate`.
 - En el Gestor de Lista Blanca: filtro de ventana rápida (**Últimos 30 seg** / 5 min / 1 hora / Todo), perfiles rápidos en 1 clic (Wikipedia, GitHub, ChatGPT, Claude, Google Docs, etc.), probador de dominios, exportar/importar `.txt` y validación atómica con rollback.
-- App `Estado del Sistema` (`tools/estado_sistema.py`, GUI y `--cli`) con RAM, zRAM, disco, temperatura, batería, servicios y botón para copiar `sftp usuario@IP`.
-- Calculadora liviana (`galculator`), verificador `sha256-check`, menú contextual en Thunar (`uca.xml`), generador de apps `~/mis-apps/crear-app.sh` y manual rápido (`docs/MANUAL_USUARIO.md`).
+- App `Estado del Sistema` (`tools/estado_sistema.py`, GUI y `--cli`) con RAM, zRAM, disco, temperatura, batería, servicios, botón para copiar `sftp usuario@IP` y acciones bajo demanda **Salud SMART**, **Analizar Disco** y **Liberar Espacio** (`tools/linux_liviano_maint.sh` vía `pkexec`).
+- Utilidades extra de **0% CPU en reposo** agregadas en Sesión 4:
+  - PDFs offline: `pdfarranger`, `poppler-utils`, `ghostscript` y lectura `.djvu`/`.epub` (`qpdfview-djvu-plugin`, `fbreader`/`mupdf`) + diccionarios offline `hunspell-es`/`hunspell-en-us`/`hunspell-he`.
+  - OCR offline al portapapeles (`Win + Shift + T` y Thunar): `tools/ocr_captura.sh` (`tesseract-ocr` + `tesseract-ocr-spa`/`eng`/`heb`).
+  - Selector de Emojis y Símbolos (`Win + .`): `tools/selector_simbolos.py`.
+  - Contraseñas offline (`keepassxc`), códigos QR offline (`qrencode`) y compartir carpeta/archivo por Wi-Fi con QR (`tools/compartir_wifi.py`, puerto LAN `8088` en `nftables.conf`).
+  - Escáner de documentos (`simple-scan`, `sane-utils` con `saned` apagado), impresora virtual PDF (`printer-driver-cups-pdf`), analizadores de espacio (`baobab`, `ncdu`), salud S.M.A.R.T. bajo demanda (`smartmontools` con `smartd` deshabilitado), proyector (`arandr`), cuentagotas (`gcolor3`/`xcolor`), lupa (`xzoom`, `Win + +`), toggle rápido del touchpad (`tools/toggle_touchpad.sh`, `Win + Alt + T`) y prueba de cámara web (`tools/probar_camara.sh` con `mpv`).
+  - Acciones rápidas de imagen/audio/video/PDF en Thunar (`tools/accion_archivo.sh` con `python3-pil`, `ffmpeg`, `pdfunite`, `gs`) y menú contextual extendido en `uca.xml`.
+  - Ajustes que reducen CPU/I/O sin procesos adicionales: `systemload` cada `3000 ms`, `noatime` en `/etc/fstab`, `config/tumbler.rc` (desactiva miniaturas de video/ODF/RAW que disparan CPU) y `config/mpv.conf` (`profile=fast`).
+- Calculadora liviana (`galculator`), verificador `sha256-check`, generador de apps `~/mis-apps/crear-app.sh` y manual rápido (`docs/MANUAL_USUARIO.md`).
 
 ---
 
@@ -100,10 +108,10 @@ Revivir una **notebook muy vieja y lenta** (procesador débil, ~2 GB de RAM) cre
 ## 5. Estado del Repositorio (Todo lo implementado hasta hoy)
 
 - **Orquestación y base:** `install.sh` (con medición automática de `free -m` tras cada fase), `lib/common.sh`, `.gitignore`, `README.md`, `ARCHIVO_MAESTRO.md`, `OS Liviano para PC Vieja.pdf`.
-- **Configuraciones (`config/`):** `zram-generator.conf`, `sysctl-lowram.conf`, `tmpfiles-mglru.conf`, `journald-lowspace.conf`, `earlyoom.default`, `tlp-notebook.conf`, `unattended-upgrades.conf`, `20auto-upgrades`, `nm-no-connectivity.conf`, `bluetooth-no-autoenable.conf`, `xorg-touchpad.conf`, `redshift.conf`, `firefox-policies.json`, `firefox-lowram.js`, `squid.conf`, `squid-error-blocked.html`, `squid-logrotate.conf`, `nftables.conf`, `sshd-lan-only.conf`, `whitelist-initial.txt`, `polkit-root-only.rules`, `polkit-whitelist-manager.policy`, `timeshift-manual.json` y `xfce-windows-profile/` (`xfconf/*.xml`, `panel/whiskermenu-1.rc`, `thunar/uca.xml`).
+- **Configuraciones (`config/`):** `zram-generator.conf`, `sysctl-lowram.conf`, `tmpfiles-mglru.conf`, `journald-lowspace.conf`, `earlyoom.default`, `tlp-notebook.conf`, `unattended-upgrades.conf`, `20auto-upgrades`, `nm-no-connectivity.conf`, `bluetooth-no-autoenable.conf`, `xorg-touchpad.conf`, `redshift.conf`, `firefox-policies.json`, `firefox-lowram.js`, `tumbler.rc`, `mpv.conf`, `squid.conf`, `squid-error-blocked.html`, `squid-logrotate.conf`, `nftables.conf`, `sshd-lan-only.conf`, `whitelist-initial.txt`, `polkit-root-only.rules`, `polkit-whitelist-manager.policy`, `polkit-linux-liviano-maint.policy`, `timeshift-manual.json` y `xfce-windows-profile/` (`xfconf/*.xml`, `panel/whiskermenu-1.rc`, `thunar/uca.xml`).
 - **Scripts de instalación (`scripts/`):** `01-base-energia.sh` a `07-panel-whitelist.sh`.
 - **Panel de Lista Blanca (`panel-whitelist/`):** `whitelist_presets.py` (catálogo curado portado de LockSuite Windows: 25 tarjetas de 1 clic + 5 paquetes de infraestructura/bloqueo fijo Kosher + notas explicativas para bloqueados recientes), `whitelist_core.py` (motor `DomainMatcher` con `=host`/`*.x.com`/`lh*.x.com`, config v2 `/etc/whitelist/config.json`, `preset_sync`, compilación a 4 archivos ACL nativos Squid `domains.txt`, `domains_regex.txt`, `blocked_domains.txt`, `blocked_regex.txt` con validación atómica y rollback), `whitelist_manager.py` (UI Tkinter estilo LockSuite Windows de 0 MB en reposo con sidebar oscura, 5 vistas y tarjetas de 1 clic + `Abrir ↗`) y `whitelist-manager.desktop`.
-- **Herramientas 0 MB (`tools/`):** `estado_sistema.py` (GUI + `--cli`), `estado-sistema.desktop`, `sha256-check.sh`.
+- **Herramientas 0 MB (`tools/`):** `estado_sistema.py` (GUI + `--cli` + SMART/Analizar/Limpiar), `linux_liviano_maint.sh` (`pkexec`), `selector_simbolos.py`, `ocr_captura.sh`, `compartir_wifi.py`, `accion_archivo.sh`, `toggle_touchpad.sh`, `probar_camara.sh`, `sha256-check.sh` y sus `.desktop`.
 - **Plantillas IA y docs (`templates/`, `docs/`):** `GUIA_IA.md`, `crear-app.sh`, `ejemplo-notas/*`, `MANUAL_USUARIO.md`.
 - **Pruebas (`tests/`):** `verify.sh`, `test_panel.py`, `test_repo_integrity.py`.
 
@@ -115,7 +123,8 @@ Revivir una **notebook muy vieja y lenta** (procesador débil, ~2 GB de RAM) cre
 - [x] Diseñar arquitectura completa y capturar todas las decisiones de `OS Liviano para PC Vieja.pdf` y `plan_completo_sistema_ligero_debian_13.md`.
 - [x] Implementar repositorio modular completo (Fases `01` a `07`, `install.sh`, `tests/verify.sh`, herramientas de 0 MB en reposo).
 - [x] Rediseñar Gestor de Lista Blanca estilo **LockSuite Windows** con las 25 páginas preconfiguradas de 1 clic (`whitelist_presets.py`), bloqueo fijo Kosher prioritario en Squid (`blocklist`/`blocklist_regex`) y patrones `=host`/`*.x.com`/`lh*.x.com`.
-- [x] Verificar suite local (`python -m unittest discover -s tests -v`: 23/23 OK) y smoke test de UI Tkinter + `--sync-files`.
+- [x] Agregar las 14 utilidades extra de **0% CPU en reposo** (PDF Arranger/unir/comprimir, OCR pantalla/archivo, selector `Win + .`, KeePassXC, compartir Wi-Fi con QR, escáner `simple-scan`, impresora PDF, acciones imagen/audio/video en Thunar, lupa/color, `.djvu`/`.epub`/`hunspell`, S.M.A.R.T. bajo demanda, `baobab`/`ncdu` + limpieza, cámara `mpv`, toggle touchpad + `arandr`) y los 4 ajustes anti-CPU/I/O (`systemload` 3s, Firefox scroll/autoplay, `tumbler.rc`, `noatime` + `mpv.conf`).
+- [x] Verificar suite local (`python -m unittest discover -s tests -v`: 27/27 OK) y smoke test de UI Tkinter + `--sync-files`.
 - [x] Mantener sincronizado en GitHub (`Locksuite/Linux-liviano`).
 
 ### Próximos pasos inmediatos (orden de ejecución)
@@ -185,4 +194,12 @@ El repositorio central es **`https://github.com/Locksuite/Linux-liviano`**.
   - Rediseñado `panel-whitelist/whitelist_manager.py` en Tkinter puro (0 MB en reposo) con la estética exacta de LockSuite Windows (sidebar `#0F172A`, 5 vistas: Estado, Lista Blanca con grilla de 3 columnas + botón `Abrir ↗` bajando privilegios al usuario de escritorio, Bloqueados Recientes con notas y filtros, Configuración y Ayuda/FAQ).
   - Actualizados `config/squid.conf` (prioridad absoluta de `blocklist`/`blocklist_regex` sobre `whitelist`/`whitelist_regex`), `config/whitelist-initial.txt`, `scripts/06-seguridad-whitelist.sh`, `scripts/07-panel-whitelist.sh`, `tests/verify.sh` y `docs/MANUAL_USUARIO.md`.
 - **Verificación:** `python -m unittest discover -s tests -v` (23/23 OK incluyendo `bash -n` en todos los `.sh`), `whitelist_core.py --sync-files` y smoke test completo de UI Tkinter.
-- **Pendiente para Sesión 4:** Comenzar **Fase 0** (VM de pruebas Debian 13 con 2048 MB de RAM) y correr `install.sh` + `tests/verify.sh` para validar y depurar en vivo.
+
+### Sesión 4 — 2026-12-07 (PC)
+- **Resumen:** Implementación completa de **14 utilidades extra de 0% CPU en reposo** y **4 ajustes que reducen CPU/I/O**:
+  - **Ajustes de bajo CPU/I/O:** `xfce4-panel.xml` (`systemload` cada `3000 ms`), `config/firefox-lowram.js` (`general.smoothScroll=false`, `media.autoplay.default=5`), `config/tumbler.rc` (desactiva miniaturas pesadas de video/RAW/ODF en Thunar), `config/mpv.conf` (`profile=fast`, `hwdec=auto-safe`) y `optimize_fstab_noatime` en `scripts/01-base-energia.sh` validado con `findmnt --verify`.
+  - **Nuevas herramientas en `tools/` (0 MB en reposo):** `selector_simbolos.py` (`Win + .`), `ocr_captura.sh` (`Win + Shift + T` y clic derecho en Thunar con `tesseract-ocr`), `compartir_wifi.py` (servidor LAN solo lectura + QR offline con `qrencode` en puerto `8088` habilitado en `config/nftables.conf`), `accion_archivo.sh` (unir/comprimir PDFs, redimensionar/convertir imágenes, extraer audio y comprimir video desde Thunar `uca.xml`), `toggle_touchpad.sh` (`Win + Alt + T`), `probar_camara.sh` (`mpv`) y `linux_liviano_maint.sh` + `config/polkit-linux-liviano-maint.policy` (`auth_admin`).
+  - **Ampliación de `tools/estado_sistema.py`:** botones bajo demanda para **Salud SMART** (`smartmontools` con `smartd` deshabilitado/enmascarado), **Analizar Disco** (`baobab`/`ncdu`) y **Liberar Espacio** (miniaturas, papelera y caché APT con `pkexec`).
+  - **Paquetes y perfiles actualizados:** `pdfarranger`, `poppler-utils`, `ghostscript`, `qpdfview-djvu-plugin`, `fbreader`/`mupdf`, `hunspell-es`/`en-us`/`he`, `keepassxc` (sin autostart), `simple-scan`, `sane-utils` (`saned` deshabilitado), `printer-driver-cups-pdf`, `arandr`, `xzoom`, `gcolor3`/`xcolor`, `ffmpeg`, `python3-pil`, `docs/MANUAL_USUARIO.md` y `tests/verify.sh`.
+- **Verificación:** `python -m unittest discover -s tests -v` (27/27 OK incluyendo `bash -n`, compilación Python, invariantes XML/JSON/Polkit/Squid/nftables y pruebas unitarias de herramientas nuevas).
+- **Pendiente para Sesión 5:** Comenzar **Fase 0** (VM de pruebas Debian 13 con 2048 MB de RAM) y correr `install.sh` + `tests/verify.sh` para validar y depurar en vivo.

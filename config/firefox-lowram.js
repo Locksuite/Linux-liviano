@@ -9,5 +9,8 @@ pref("network.prefetch-next", false);
 pref("network.dns.disablePrefetch", true);
 pref("network.http.speculative-parallel-limit", 0);
 pref("toolkit.cosmeticAnimations.enabled", false);
+pref("general.smoothScroll", false);
+pref("media.autoplay.default", 5);
+pref("media.autoplay.blocking_policy", 2);
 pref("browser.ml.chat.enabled", false);
 pref("browser.tabs.unloadOnLowMemory", true);

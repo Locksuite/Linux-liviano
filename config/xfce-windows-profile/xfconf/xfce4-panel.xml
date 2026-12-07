@@ -62,7 +62,7 @@
       <property name="style" type="uint" value="0"/>
     </property>
     <property name="plugin-8" type="string" value="systemload">
-      <property name="timeout" type="uint" value="1000"/>
+      <property name="timeout" type="uint" value="3000"/>
       <property name="cpu" type="empty">
         <property name="enabled" type="bool" value="true"/>
         <property name="label" type="string" value="CPU"/>

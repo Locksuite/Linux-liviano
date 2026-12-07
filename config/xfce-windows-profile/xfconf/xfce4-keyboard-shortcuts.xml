@@ -12,6 +12,10 @@
       <property name="&lt;Alt&gt;space" type="string" value="xfce4-appfinder --collapsed"/>
       <property name="&lt;Super&gt;r" type="string" value="xfce4-appfinder --collapsed"/>
       <property name="&lt;Super&gt;f" type="string" value="fsearch"/>
+      <property name="&lt;Super&gt;period" type="string" value="/usr/local/bin/selector-simbolos"/>
+      <property name="&lt;Super&gt;&lt;Shift&gt;t" type="string" value="/usr/local/bin/ocr-captura --region"/>
+      <property name="&lt;Super&gt;&lt;Alt&gt;t" type="string" value="/usr/local/bin/toggle-touchpad"/>
+      <property name="&lt;Super&gt;plus" type="string" value="xzoom"/>
       <property name="Print" type="string" value="xfce4-screenshooter"/>
       <property name="&lt;Shift&gt;Print" type="string" value="xfce4-screenshooter -r"/>
       <property name="&lt;Primary&gt;&lt;Alt&gt;Delete" type="string" value="xfce4-taskmanager"/>

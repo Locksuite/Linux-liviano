@@ -92,6 +92,53 @@ install_microcode_and_firmware() {
     fi
 }
 
+optimize_fstab_noatime() {
+    local fstab="/etc/fstab"
+    if [[ ! -f "$fstab" ]]; then
+        return 0
+    fi
+    backup_file "$fstab"
+    local tmp_fstab
+    tmp_fstab="$(mktemp /tmp/fstab.XXXXXX)"
+    python3 - "$fstab" "$tmp_fstab" <<'PYEOF'
+import sys
+from pathlib import Path
+
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+target_fs = {"ext4", "btrfs", "xfs"}
+out = []
+changed = False
+
+for line in src.read_text(encoding="utf-8", errors="replace").splitlines():
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        out.append(line)
+        continue
+    parts = line.split()
+    if len(parts) >= 4 and parts[2] in target_fs:
+        opts = [o for o in parts[3].split(",") if o]
+        if "noatime" not in opts:
+            if "relatime" in opts:
+                opts = ["noatime" if o == "relatime" else o for o in opts]
+            else:
+                opts.append("noatime")
+            parts[3] = ",".join(opts)
+            line = "\t".join(parts)
+            changed = True
+    out.append(line)
+
+dst.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+    if command -v findmnt >/dev/null 2>&1 && findmnt --verify --tab-file "$tmp_fstab" >/dev/null 2>&1; then
+        mv -f "$tmp_fstab" "$fstab"
+        chmod 0644 "$fstab"
+        log_ok "Opción noatime verificada en $fstab (menos escrituras en disco viejo)."
+    else
+        rm -f "$tmp_fstab"
+        log_warn "No se modificó $fstab (findmnt --verify no pudo validar en este entorno)."
+    fi
+}
+
 main() {
     require_root
     require_debian_amd64
@@ -104,7 +151,7 @@ main() {
 
     apt_install \
         curl wget ca-certificates gnupg zstd jq \
-        systemd-zram-generator earlyoom tlp \
+        systemd-zram-generator earlyoom tlp smartmontools \
         unattended-upgrades apt-listchanges systemd-timesyncd \
         firmware-linux-free
 
@@ -142,6 +189,14 @@ main() {
 
     enable_service_now systemd-timesyncd
     enable_service_now fstrim.timer || true
+
+    # smartmontools solo bajo demanda (0% CPU en reposo)
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl disable --now smartd.service smartd.socket smartmontools.service >/dev/null 2>&1 || true
+        systemctl mask smartd.service >/dev/null 2>&1 || true
+    fi
+
+    optimize_fstab_noatime
 
     if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
         systemctl daemon-reload

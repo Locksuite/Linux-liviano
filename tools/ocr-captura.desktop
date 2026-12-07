@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Extraer Texto de Pantalla (OCR)
+Comment=Selecciona un área de la pantalla y copia el texto al portapapeles (Win + Shift + T)
+Exec=/usr/local/bin/ocr-captura --region
+Icon=edit-select-all
+Terminal=false
+Categories=Utility;Graphics;
+StartupNotify=false
+Keywords=ocr;texto;captura;pantalla;tesseract;

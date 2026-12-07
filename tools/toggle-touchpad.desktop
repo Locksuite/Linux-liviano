@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Activar / Desactivar Touchpad
+Comment=Alterna el panel táctil (Win + Alt + T) sin consumir CPU
+Exec=/usr/local/bin/toggle-touchpad
+Icon=input-touchpad
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+StartupNotify=false
+Keywords=touchpad;panel tactil;mouse;desactivar;

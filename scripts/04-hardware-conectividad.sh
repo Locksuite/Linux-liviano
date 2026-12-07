@@ -101,7 +101,7 @@ enforce_user_groups() {
         fi
     done
 
-    for grp in netdev bluetooth lp lpadmin plugdev audio video; do
+    for grp in netdev bluetooth lp lpadmin plugdev audio video scanner saned; do
         if getent group "$grp" >/dev/null 2>&1; then
             usermod -aG "$grp" "$user"
         fi
@@ -124,9 +124,22 @@ main() {
         network-manager network-manager-gnome \
         pipewire pipewire-pulse wireplumber pavucontrol xfce4-pulseaudio-plugin \
         cups cups-browsed system-config-printer hplip printer-driver-gutenprint \
+        printer-driver-cups-pdf sane-utils \
         avahi-daemon libnss-mdns \
         bluez blueman libspa-0.2-bluetooth \
         openssh-server
+
+    if apt_pkg_available simple-scan; then
+        apt_install_no_recommends simple-scan
+    fi
+
+    # Desactivar daemon saned en reposo (simple-scan usa libsane directamente bajo demanda)
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl disable --now saned.socket saned.service >/dev/null 2>&1 || true
+    fi
+
+    install_file "${REPO_ROOT}/tools/compartir_wifi.py" /usr/local/bin/compartir-wifi 0755
+    install_file "${REPO_ROOT}/tools/compartir-wifi.desktop" /usr/share/applications/compartir-wifi.desktop 0644
 
     install_file "${REPO_ROOT}/config/nm-no-connectivity.conf" \
         /etc/NetworkManager/conf.d/20-no-connectivity-check.conf 0644
@@ -175,6 +188,10 @@ PYEOF
     restart_service_if_running ssh || true
 
     enforce_user_groups "$TARGET_USER"
+
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
 
     log_ok "Fase 4 completada."
 }

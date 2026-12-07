@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# Acciones rápidas bajo demanda para Thunar: PDF, imágenes y multimedia (0% CPU en reposo).
+
+set -euo pipefail
+
+notify_user() {
+    local title="$1"
+    local body="$2"
+    if command -v notify-send >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
+        notify-send "$title" "$body" || true
+    else
+        printf '%s: %s\n' "$title" "$body"
+    fi
+}
+
+unique_path() {
+    local desired="$1"
+    if [[ ! -e "$desired" ]]; then
+        printf '%s' "$desired"
+        return 0
+    fi
+    local dir base ext n=2
+    dir="$(dirname "$desired")"
+    base="$(basename "$desired")"
+    if [[ "$base" == *.* ]]; then
+        ext=".${base##*.}"
+        base="${base%.*}"
+    else
+        ext=""
+    fi
+    while [[ -e "${dir}/${base}-${n}${ext}" ]]; do
+        n=$((n + 1))
+    done
+    printf '%s' "${dir}/${base}-${n}${ext}"
+}
+
+cmd_pdf_unir() {
+    if [[ "$#" -lt 2 ]]; then
+        notify_user "Unir PDFs" "Seleccioná al menos 2 archivos PDF en Thunar."
+        exit 1
+    fi
+    if ! command -v pdfunite >/dev/null 2>&1; then
+        notify_user "Unir PDFs" "Falta poppler-utils (pdfunite)."
+        exit 1
+    fi
+    local out_dir out_file
+    out_dir="$(dirname "$1")"
+    out_file="$(unique_path "${out_dir}/unido.pdf")"
+    pdfunite "$@" "$out_file"
+    notify_user "PDFs unidos" "Guardado en: $(basename "$out_file")"
+}
+
+cmd_pdf_comprimir() {
+    if [[ "$#" -lt 1 ]]; then
+        exit 1
+    fi
+    if ! command -v gs >/dev/null 2>&1; then
+        notify_user "Comprimir PDF" "Falta el paquete ghostscript (gs)."
+        exit 1
+    fi
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        local out_file before_kb after_kb
+        out_file="$(unique_path "${f%.pdf}_liviano.pdf")"
+        before_kb=$(( $(stat -c '%s' "$f") / 1024 ))
+        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
+            -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$out_file" "$f"
+        after_kb=$(( $(stat -c '%s' "$out_file") / 1024 ))
+        notify_user "PDF comprimido" "$(basename "$out_file"): ${before_kb} KB -> ${after_kb} KB"
+    done
+}
+
+choose_image_preset() {
+    python3 - <<'PYEOF'
+import tkinter as tk
+from tkinter import ttk
+
+choice = [""]
+root = tk.Tk()
+root.title("Convertir / Reducir Imagen")
+root.geometry("330x220")
+root.resizable(False, False)
+
+frame = ttk.Frame(root, padding=12)
+frame.pack(fill=tk.BOTH, expand=True)
+ttk.Label(frame, text="Elegí qué hacer con las imágenes:", font=("Sans", 9, "bold")).pack(anchor=tk.W, pady=(0, 8))
+
+var = tk.StringVar(value="resize1280")
+options = [
+    ("Reducir a máx. 1280px (JPG 85%)", "resize1280"),
+    ("Reducir a máx. 800px (JPG 80%)", "resize800"),
+    ("Convertir a JPG (90%)", "jpg90"),
+    ("Convertir a PNG", "png"),
+]
+for label, val in options:
+    ttk.Radiobutton(frame, text=label, value=val, variable=var).pack(anchor=tk.W, pady=2)
+
+btns = ttk.Frame(frame)
+btns.pack(fill=tk.X, pady=(12, 0))
+
+def ok():
+    choice[0] = var.get()
+    root.destroy()
+
+ttk.Button(btns, text="Cancelar", command=root.destroy).pack(side=tk.RIGHT)
+ttk.Button(btns, text="Aplicar", command=ok).pack(side=tk.RIGHT, padx=(0, 8))
+root.bind("<Escape>", lambda _e: root.destroy())
+root.mainloop()
+print(choice[0])
+PYEOF
+}
+
+cmd_img_convertir() {
+    if [[ "$#" -lt 1 ]]; then
+        exit 1
+    fi
+    if ! python3 -c "from PIL import Image" >/dev/null 2>&1; then
+        notify_user "Convertir imagen" "Falta python3-pil."
+        exit 1
+    fi
+    local preset
+    preset="$(choose_image_preset)"
+    [[ -n "$preset" ]] || exit 0
+
+    python3 - "$preset" "$@" <<'PYEOF'
+import os
+import sys
+from pathlib import Path
+from PIL import Image, ImageOps
+
+preset = sys.argv[1]
+files = sys.argv[2:]
+
+def unique(p: Path) -> Path:
+    if not p.exists():
+        return p
+    n = 2
+    while True:
+        cand = p.with_name(f"{p.stem}-{n}{p.suffix}")
+        if not cand.exists():
+            return cand
+        n += 1
+
+for raw in files:
+    src = Path(raw)
+    if not src.is_file():
+        continue
+    img = ImageOps.exif_transpose(Image.open(src))
+    if preset == "png":
+        dst = unique(src.with_name(f"{src.stem}_editada.png"))
+        img.save(dst, "PNG", optimize=True)
+        continue
+
+    if preset == "resize1280":
+        img.thumbnail((1280, 1280))
+        q = 85
+        suffix = "_1280.jpg"
+    elif preset == "resize800":
+        img.thumbnail((800, 800))
+        q = 80
+        suffix = "_800.jpg"
+    else:
+        q = 90
+        suffix = "_editada.jpg"
+
+    if img.mode in ("RGBA", "LA", "P"):
+        bg = Image.new("RGB", img.size, (255, 255, 255))
+        rgba = img.convert("RGBA")
+        bg.paste(rgba, mask=rgba.split()[3])
+        img = bg
+    elif img.mode != "RGB":
+        img = img.convert("RGB")
+
+    dst = unique(src.with_name(f"{src.stem}{suffix}"))
+    img.save(dst, "JPEG", quality=q, optimize=True)
+PYEOF
+    notify_user "Imágenes listas" "Se guardaron copias convertidas en la misma carpeta."
+}
+
+cmd_media_audio() {
+    if [[ "$#" -lt 1 ]]; then
+        exit 1
+    fi
+    if ! command -v ffmpeg >/dev/null 2>&1; then
+        notify_user "Extraer audio" "Falta el paquete ffmpeg."
+        exit 1
+    fi
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        local base="${f%.*}"
+        local out_file
+        if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q "libmp3lame"; then
+            out_file="$(unique_path "${base}.mp3")"
+            ffmpeg -y -i "$f" -vn -c:a libmp3lame -q:a 4 "$out_file" >/dev/null 2>&1
+        else
+            out_file="$(unique_path "${base}.m4a")"
+            ffmpeg -y -i "$f" -vn -c:a aac -b:a 128k "$out_file" >/dev/null 2>&1
+        fi
+        notify_user "Audio extraído" "Guardado: $(basename "$out_file")"
+    done
+}
+
+cmd_media_comprimir() {
+    if [[ "$#" -lt 1 ]]; then
+        exit 1
+    fi
+    if ! command -v ffmpeg >/dev/null 2>&1; then
+        notify_user "Comprimir video" "Falta el paquete ffmpeg."
+        exit 1
+    fi
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        local base="${f%.*}"
+        local out_file
+        out_file="$(unique_path "${base}_liviano.mp4")"
+        notify_user "Comprimiendo video..." "$(basename "$f") (puede demorar unos segundos)"
+        ffmpeg -y -i "$f" -vf "scale='min(1280,iw)':-2" \
+            -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k \
+            "$out_file" >/dev/null 2>&1
+        notify_user "Video comprimido" "Guardado: $(basename "$out_file")"
+    done
+}
+
+usage() {
+    cat <<'EOF'
+Uso: accion-archivo <pdf-unir|pdf-comprimir|img-convertir|media-audio|media-comprimir> <archivos...>
+EOF
+}
+
+if [[ "$#" -lt 1 ]]; then
+    usage >&2
+    exit 1
+fi
+
+subcmd="$1"
+shift
+case "$subcmd" in
+    pdf-unir) cmd_pdf_unir "$@" ;;
+    pdf-comprimir) cmd_pdf_comprimir "$@" ;;
+    img-convertir) cmd_img_convertir "$@" ;;
+    media-audio) cmd_media_audio "$@" ;;
+    media-comprimir) cmd_media_comprimir "$@" ;;
+    -h|--help) usage ;;
+    *)
+        echo "Subcomando desconocido: $subcmd" >&2
+        exit 1
+        ;;
+esac

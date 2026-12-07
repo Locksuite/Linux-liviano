@@ -68,4 +68,87 @@
     <text-files/>
     <video-files/>
   </action>
+  <action>
+    <icon>edit-select-all</icon>
+    <name>Extraer texto (OCR) al portapapeles</name>
+    <submenu></submenu>
+    <unique-id>1700000006-6</unique-id>
+    <command>/usr/local/bin/ocr-captura %f</command>
+    <description>Lee el texto de una imagen o PDF escaneado y lo copia al portapapeles</description>
+    <range>*</range>
+    <patterns>*.png;*.PNG;*.jpg;*.JPG;*.jpeg;*.JPEG;*.webp;*.WEBP;*.bmp;*.tif;*.tiff;*.pdf;*.PDF</patterns>
+    <image-files/>
+    <other-files/>
+  </action>
+  <action>
+    <icon>application-pdf</icon>
+    <name>Unir PDFs seleccionados</name>
+    <submenu></submenu>
+    <unique-id>1700000007-7</unique-id>
+    <command>/usr/local/bin/accion-archivo pdf-unir %F</command>
+    <description>Combina dos o más PDFs en un único archivo</description>
+    <range>*</range>
+    <patterns>*.pdf;*.PDF</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>application-pdf</icon>
+    <name>Comprimir PDF (liviano)</name>
+    <submenu></submenu>
+    <unique-id>1700000008-8</unique-id>
+    <command>/usr/local/bin/accion-archivo pdf-comprimir %F</command>
+    <description>Reduce el peso de PDFs pesados manteniendo buena lectura</description>
+    <range>*</range>
+    <patterns>*.pdf;*.PDF</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>image-x-generic</icon>
+    <name>Redimensionar / convertir imagen</name>
+    <submenu></submenu>
+    <unique-id>1700000009-9</unique-id>
+    <command>/usr/local/bin/accion-archivo img-convertir %F</command>
+    <description>Convierte entre JPG/PNG/WebP o achica imágenes para enviar más rápido</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <image-files/>
+  </action>
+  <action>
+    <icon>audio-x-generic</icon>
+    <name>Extraer audio de video (MP3)</name>
+    <submenu></submenu>
+    <unique-id>1700000010-10</unique-id>
+    <command>/usr/local/bin/accion-archivo media-audio %F</command>
+    <description>Extrae la pista de audio sin recodificar el video</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <video-files/>
+  </action>
+  <action>
+    <icon>video-x-generic</icon>
+    <name>Comprimir video para enviar</name>
+    <submenu></submenu>
+    <unique-id>1700000011-11</unique-id>
+    <command>/usr/local/bin/accion-archivo media-comprimir %F</command>
+    <description>Reduce resolución/peso del video a MP4 liviano</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <video-files/>
+  </action>
+  <action>
+    <icon>network-wireless</icon>
+    <name>Compartir por Wi-Fi (QR)</name>
+    <submenu></submenu>
+    <unique-id>1700000012-12</unique-id>
+    <command>/usr/local/bin/compartir-wifi %f</command>
+    <description>Comparte esta carpeta o archivo en red local con código QR</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
 </actions>

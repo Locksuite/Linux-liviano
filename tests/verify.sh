@@ -249,13 +249,41 @@ for svc in cups avahi-daemon bluetooth NetworkManager ssh squid nftables; do
     fi
 done
 
-for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check; do
+for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check \
+    selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad probar-camara linux-liviano-maint \
+    tesseract qrencode ffmpeg pdfunite gs ncdu smartctl; do
     if command -v "$bin" >/dev/null 2>&1; then
         pass "Ejecutable presente: $bin"
     else
         fail "Ejecutable faltante: $bin"
     fi
 done
+
+for opt_bin in pdfarranger baobab keepassxc simple-scan arandr xzoom; do
+    if command -v "$opt_bin" >/dev/null 2>&1; then
+        pass "Utilidad opcional presente: $opt_bin"
+    else
+        warn "Utilidad opcional no detectada: $opt_bin"
+    fi
+done
+
+if systemctl is-active --quiet smartd 2>/dev/null; then
+    fail "El daemon smartd está corriendo en segundo plano (debe estar desactivado para usar 0% CPU)"
+else
+    pass "smartd desactivado (S.M.A.R.T. solo bajo demanda)"
+fi
+
+if [[ -f /etc/xdg/tumbler/tumbler.rc ]] && grep -q 'Disabled=true' /etc/xdg/tumbler/tumbler.rc; then
+    pass "tumbler.rc configurado para evitar picos de CPU en Thunar"
+else
+    warn "Falta /etc/xdg/tumbler/tumbler.rc optimizado"
+fi
+
+if [[ -f /etc/mpv/mpv.conf ]] && grep -q 'profile=fast' /etc/mpv/mpv.conf; then
+    pass "/etc/mpv/mpv.conf optimizado para CPU antiguo"
+else
+    warn "Falta /etc/mpv/mpv.conf optimizado"
+fi
 
 if dpkg-query -W -f='${Status}' softmaker-freeoffice-2024 2>/dev/null | grep -q "install ok installed"; then
     pass "SoftMaker FreeOffice 2024 instalado"
@@ -275,12 +303,15 @@ else
     warn "LocalSend no detectado"
 fi
 
-POLKIT_POLICY="/usr/share/polkit-1/actions/org.local.whitelist-manager.policy"
-if [[ -f "$POLKIT_POLICY" ]] && grep -q 'org.freedesktop.policykit.exec.allow_gui' "$POLKIT_POLICY" && grep -q '<allow_active>auth_admin</allow_active>' "$POLKIT_POLICY"; then
-    pass "Política Polkit de lista blanca válida (allow_gui + auth_admin)"
-else
-    fail "Política Polkit inválida o faltante: $POLKIT_POLICY"
-fi
+for polkit_file in \
+    /usr/share/polkit-1/actions/org.local.whitelist-manager.policy \
+    /usr/share/polkit-1/actions/org.local.linux-liviano-maint.policy; do
+    if [[ -f "$polkit_file" ]] && grep -q 'org.freedesktop.policykit.exec.allow_gui' "$polkit_file" && grep -q '<allow_active>auth_admin</allow_active>' "$polkit_file"; then
+        pass "Política Polkit válida (allow_gui + auth_admin): $(basename "$polkit_file")"
+    else
+        fail "Política Polkit inválida o faltante: $polkit_file"
+    fi
+done
 
 if [[ -f /etc/timeshift/timeshift.json ]] && python3 - /etc/timeshift/timeshift.json <<'PYEOF'
 import json, sys

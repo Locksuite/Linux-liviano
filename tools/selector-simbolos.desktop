@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Emojis y Símbolos (Win + .)
+Comment=Insertar emojis, flechas, signos y monedas rápidamente
+Exec=/usr/local/bin/selector-simbolos
+Icon=face-smile
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+Keywords=emoji;simbolos;caracteres;flechas;shekel;

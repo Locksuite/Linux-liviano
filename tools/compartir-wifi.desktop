@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Compartir por Wi-Fi y QR
+Comment=Comparte archivos en red local o genera códigos QR sin internet
+Exec=/usr/local/bin/compartir-wifi
+Icon=network-wireless
+Terminal=false
+Categories=Network;Utility;
+StartupNotify=true
+Keywords=wifi;qr;compartir;lan;http;

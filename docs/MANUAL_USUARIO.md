@@ -17,6 +17,10 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 | `Win + Flecha Arriba / Abajo` | Maximiza o minimiza la ventana actual |
 | `Alt + Espacio` o `Win + R` | Lanzador rápido de programas |
 | `Win + F` | Buscador instantáneo de archivos en toda la PC (**FSearch**) |
+| `Win + .` | Selector instantáneo de **Emojis y Símbolos** (`✓`, `→`, `₪`, `€`, etc.) |
+| `Win + Shift + T` | **OCR de pantalla:** seleccioná un área y copia el texto al portapapeles |
+| `Win + Alt + T` | Activa o desactiva el **Touchpad** al instante |
+| `Win + +` | Lupa de pantalla (**xzoom**) |
 | `Impr Pant` | Captura de pantalla |
 | `Shift + Impr Pant` | Captura de una zona seleccionada |
 | `Ctrl + Alt + Supr` o `Ctrl + Shift + Esc` | Administrador de tareas (ver CPU/RAM o cerrar una app trabada) |
@@ -41,14 +45,16 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 - **Quick Share (Android ↔ Notebook):** abrí **Open QuickShare** desde el menú Inicio (no corre en segundo plano para ahorrar RAM). También podés hacer clic derecho sobre cualquier archivo en Thunar → **Enviar por Quick Share**.
 - **LocalSend (Android / iPhone / Windows ↔ Notebook):** abrí **LocalSend** desde el menú Inicio en ambos dispositivos conectados al mismo Wi-Fi.
+- **Compartir por Wi-Fi con QR (sin instalar apps en el celular):** hacé clic derecho sobre cualquier carpeta o archivo → **Compartir por Wi-Fi (QR)** (o abrí **Inicio → Compartir por Wi-Fi y QR**). Se abre solo mientras la ventana está abierta y permite también generar códigos QR offline.
 - **Desde otra PC por SSH/SFTP:** abrí **Inicio → Estado del Sistema**, copiá el comando `sftp usuario@IP` y conectate con WinSCP, FileZilla o terminal en la misma red Wi-Fi.
 
 ---
 
 ## 4. Herramientas Extras de 0 MB en Reposo
 
-- **Estado del Sistema:** muestra RAM real, compresión zRAM, disco libre, temperatura de CPU, batería, IP LAN y el semáforo de servicios.
-- **Clic derecho en Thunar:** *Abrir terminal aquí*, *Buscar archivos aquí (Catfish)*, *Copiar ruta*, *Enviar por Quick Share* y *Calcular huella SHA-256*.
+- **Estado del Sistema:** muestra RAM real, compresión zRAM, disco libre, temperatura de CPU, batería, IP LAN y el semáforo de servicios. Incluye botones bajo demanda para **Salud SMART** (ver estado del disco con clave `root`), **Analizar Disco** (`baobab`/`ncdu`) y **Liberar Espacio** (miniaturas, papelera y caché APT).
+- **Clic derecho en Thunar:** *Abrir terminal aquí*, *Buscar archivos aquí (Catfish)*, *Copiar ruta*, *Enviar por Quick Share*, *Calcular huella SHA-256*, *Extraer texto (OCR) al portapapeles*, *Unir PDFs seleccionados*, *Comprimir PDF (liviano)*, *Redimensionar / convertir imagen*, *Extraer audio de video (MP3)*, *Comprimir video para enviar* y *Compartir por Wi-Fi (QR)*.
+- **PDFs, libros, escáner y contraseñas offline:** **PDF Arranger** (unir/dividir/rotar páginas PDF sin internet), **Escáner de Documentos (`simple-scan`)**, impresora virtual **PDF (`CUPS-PDF`)**, visor `.djvu` / `.epub`, **KeePassXC** (gestor de contraseñas offline), **Cuentagotas (`gcolor3`)**, **Probar Cámara Web** y **ARandR** (proyector o segundo monitor).
 - **Programas propios en `~/mis-apps/`:** usá `~/mis-apps/crear-app.sh <nombre>` para crear apps livianas en Python Tkinter o web local (`127.0.0.1`) sin permisos `root`.
 
 ---

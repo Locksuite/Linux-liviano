@@ -67,9 +67,24 @@ class TestRepoIntegrity(unittest.TestCase):
             "panel-whitelist/whitelist_core.py",
             "panel-whitelist/whitelist_manager.py",
             "panel-whitelist/whitelist-manager.desktop",
+            "config/tumbler.rc",
+            "config/mpv.conf",
+            "config/polkit-linux-liviano-maint.policy",
             "tools/estado_sistema.py",
             "tools/estado-sistema.desktop",
             "tools/sha256-check.sh",
+            "tools/selector_simbolos.py",
+            "tools/selector-simbolos.desktop",
+            "tools/ocr_captura.sh",
+            "tools/ocr-captura.desktop",
+            "tools/compartir_wifi.py",
+            "tools/compartir-wifi.desktop",
+            "tools/accion_archivo.sh",
+            "tools/toggle_touchpad.sh",
+            "tools/toggle-touchpad.desktop",
+            "tools/probar_camara.sh",
+            "tools/probar-camara.desktop",
+            "tools/linux_liviano_maint.sh",
             "templates/mis-apps/GUIA_IA.md",
             "templates/mis-apps/crear-app.sh",
             "templates/mis-apps/ejemplo-notas/notas.py",
@@ -175,15 +190,31 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertEqual(nft_text.count("policy drop;"), 3)
         self.assertIn('iif "lo" accept', nft_text)
         self.assertIn('oif "lo" accept', nft_text)
-        for port in ("22", "5353", "53317", "51812", "61812"):
+        for port in ("22", "5353", "8088", "53317", "51812", "61812"):
             self.assertIn(port, nft_text)
 
     def test_polkit_policy_invariants(self) -> None:
-        polkit_text = (REPO_ROOT / "config/polkit-whitelist-manager.policy").read_text(encoding="utf-8")
-        self.assertIn("org.freedesktop.policykit.exec.allow_gui", polkit_text)
-        self.assertIn("<allow_active>auth_admin</allow_active>", polkit_text)
-        self.assertNotIn("auth_admin_keep", polkit_text)
-        self.assertNotIn("<allow_active>yes</allow_active>", polkit_text)
+        for rel in ("config/polkit-whitelist-manager.policy", "config/polkit-linux-liviano-maint.policy"):
+            with self.subTest(policy=rel):
+                polkit_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+                self.assertIn("org.freedesktop.policykit.exec.allow_gui", polkit_text)
+                self.assertIn("<allow_active>auth_admin</allow_active>", polkit_text)
+                self.assertNotIn("auth_admin_keep", polkit_text)
+                self.assertNotIn("<allow_active>yes</allow_active>", polkit_text)
+
+    def test_lowcpu_configs_invariants(self) -> None:
+        panel_text = (REPO_ROOT / "config/xfce-windows-profile/xfconf/xfce4-panel.xml").read_text(encoding="utf-8")
+        self.assertIn('name="timeout" type="uint" value="3000"', panel_text)
+
+        ff_js = (REPO_ROOT / "config/firefox-lowram.js").read_text(encoding="utf-8")
+        self.assertIn('pref("general.smoothScroll", false);', ff_js)
+        self.assertIn('pref("media.autoplay.default", 5);', ff_js)
+
+        tumbler_rc = (REPO_ROOT / "config/tumbler.rc").read_text(encoding="utf-8")
+        self.assertIn("[FFmpegThumbnailer]\nDisabled=true", tumbler_rc)
+
+        mpv_conf = (REPO_ROOT / "config/mpv.conf").read_text(encoding="utf-8")
+        self.assertIn("profile=fast", mpv_conf)
 
 
 if __name__ == "__main__":

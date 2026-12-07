@@ -23,8 +23,8 @@ Sistema operativo modular y reproducible sobre **Debian 13 "Trixie" Netinst (`am
 - **Bluetooth apagado al inicio (`AutoEnable=false`):** 0 consumo de radio/batería hasta activarlo manualmente.
 - **Touchpad listo en Xorg (`30-touchpad.conf`):** tapping, scroll con dos dedos y desactivación al escribir.
 - **Firefox ESR optimizado para 2 GB:** fuentes compatibles con MS Office (`carlito`/`caladea`/`liberation`), `browser.ml.chat.enabled=false` (sin barra lateral de IA local pesada) y 2 procesos de contenido.
-- **Estado del Sistema (`estado-sistema`):** app Tkinter/CLI bajo demanda con RAM, zRAM, temperatura, batería, servicios y botón para copiar `sftp usuario@IP`.
-- **Calculadora liviana (`galculator`), verificador `sha256-check` y menú contextual en Thunar.**
+- **Estado del Sistema (`estado-sistema`):** app Tkinter/CLI bajo demanda con RAM, zRAM, temperatura, batería, servicios, botón para copiar `sftp usuario@IP`, salud S.M.A.R.T., analizador de espacio y limpiador seguro.
+- **Utilidades de 0% CPU en reposo y ajustes de rendimiento:** selector `Win + .`, OCR de pantalla/archivos (`Win + Shift + T`), `pdfarranger` + acciones Thunar (unir/comprimir PDF, achicar imágenes, extraer audio/comprimir video), compartir Wi-Fi con QR (`compartir-wifi`), escáner (`simple-scan`), impresora PDF (`cups-pdf`), `keepassxc`, `arandr`, lupa `xzoom`, toggle de touchpad (`Win + Alt + T`), prueba de cámara (`mpv`), `tumbler.rc` optimizado y `noatime` en disco.
 
 ---
 

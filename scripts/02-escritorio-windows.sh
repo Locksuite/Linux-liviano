@@ -40,6 +40,20 @@ main() {
         polkit_pkg="policykit-1"
     fi
 
+    local color_pkg=""
+    if apt_pkg_available gcolor3; then
+        color_pkg="gcolor3"
+    elif apt_pkg_available xcolor; then
+        color_pkg="xcolor"
+    fi
+
+    local extra_gui_pkgs=()
+    for opt_pkg in arandr xzoom xinput "$color_pkg"; do
+        if [[ -n "$opt_pkg" ]] && apt_pkg_available "$opt_pkg"; then
+            extra_gui_pkgs+=("$opt_pkg")
+        fi
+    done
+
     apt_install_no_recommends \
         xorg lightdm lightdm-gtk-greeter light-locker \
         xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings \
@@ -47,7 +61,8 @@ main() {
         xfce4-whiskermenu-plugin xfce4-clipman-plugin xfce4-screenshooter \
         xfce4-systemload-plugin redshift lxpolkit polkitd "$polkit_pkg" \
         papirus-icon-theme arc-theme galculator xclip dbus-x11 \
-        desktop-file-utils xdg-utils
+        python3-tk libnotify-bin desktop-file-utils xdg-utils \
+        "${extra_gui_pkgs[@]}"
 
     # Auto-login en LightDM (experiencia de un solo usuario)
     mkdir -p /etc/lightdm/lightdm.conf.d
@@ -71,8 +86,12 @@ EndSection
 EOF
     chmod 0644 /etc/X11/xorg.conf.d/00-keyboard.conf
 
-    # Herramienta SHA-256 y guía rápida de usuario (0 MB RAM en reposo)
+    # Herramientas de 0 MB RAM en reposo y guía rápida de usuario
     install_file "${REPO_ROOT}/tools/sha256-check.sh" /usr/local/bin/sha256-check 0755
+    install_file "${REPO_ROOT}/tools/selector_simbolos.py" /usr/local/bin/selector-simbolos 0755
+    install_file "${REPO_ROOT}/tools/selector-simbolos.desktop" /usr/share/applications/selector-simbolos.desktop 0644
+    install_file "${REPO_ROOT}/tools/toggle_touchpad.sh" /usr/local/bin/toggle-touchpad 0755
+    install_file "${REPO_ROOT}/tools/toggle-touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
     install_file "${REPO_ROOT}/docs/MANUAL_USUARIO.md" /usr/local/share/doc/linux-liviano/MANUAL_USUARIO.md 0644
     cat > /usr/share/applications/manual-linux-liviano.desktop <<'EOF'
 [Desktop Entry]
@@ -127,6 +146,10 @@ EOF
     chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/.config"
 
     enable_service_now lightdm.service
+
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
 
     log_ok "Fase 2 completada."
 }

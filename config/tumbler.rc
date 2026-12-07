@@ -1,0 +1,30 @@
+# /etc/xdg/tumbler/tumbler.rc
+# Limita miniaturas en Thunar para evitar picos de 100% CPU en hardware antiguo.
+
+[PixbufThumbnailer]
+Disabled=false
+Priority=2
+MaxFileSize=20971520
+
+[PopplerThumbnailer]
+Disabled=false
+Priority=1
+MaxFileSize=15728640
+
+[FFmpegThumbnailer]
+Disabled=true
+
+[GstThumbnailer]
+Disabled=true
+
+[RawThumbnailer]
+Disabled=true
+
+[OdfThumbnailer]
+Disabled=true
+
+[CoverThumbnailer]
+Disabled=true
+
+[FontThumbnailer]
+Disabled=true
