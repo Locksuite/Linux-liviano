@@ -1,0 +1,12 @@
+# /etc/whitelist/domains.txt
+# Lista blanca de dominios permitidos por Squid (un dominio por línea).
+# Formato:
+#   .ejemplo.com  -> permite ejemplo.com y TODOS sus subdominios (ej. www.ejemplo.com, cdn.ejemplo.com)
+#   ejemplo.com   -> permite únicamente ese dominio exacto
+#
+# Editá esta lista de forma segura usando "Gestor de Lista Blanca" en el menú Inicio.
+
+.wikipedia.org
+.wikimedia.org
+.rae.es
+.debian.org

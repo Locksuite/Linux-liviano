@@ -1,0 +1,5 @@
+// /etc/polkit-1/rules.d/49-root-only-admin.rules
+// Garantiza que cualquier acción administrativa de Polkit/pkexec pida siempre la contraseña de root.
+polkit.addAdminRule(function(action, subject) {
+    return ["unix-user:root"];
+});

@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# Fase 3: Firefox ESR bloqueado + extensiones offline, FreeOffice 2024, Thunar, multimedia, editores y FSearch.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=../lib/common.sh
+source "${REPO_ROOT}/lib/common.sh"
+
+TARGET_USER="${1:-${TARGET_USER:-}}"
+LOCALE_FF="${LOCALE_FF:-es-ar}"
+
+download_firefox_extension() {
+    local url="$1"
+    local dest="$2"
+    local tmp="${dest}.tmp"
+
+    mkdir -p "$(dirname "$dest")"
+    if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp" "$url" && python3 -m zipfile -t "$tmp" >/dev/null 2>&1; then
+        mv -f "$tmp" "$dest"
+        chmod 0644 "$dest"
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+configure_firefox() {
+    local l10n_pkg="firefox-esr-l10n-${LOCALE_FF}"
+    if ! apt_pkg_available "$l10n_pkg"; then
+        l10n_pkg="firefox-esr-l10n-es-es"
+    fi
+    apt_install firefox-esr "$l10n_pkg"
+
+    local ext_dir="/usr/local/share/firefox-extensions"
+    local ublock_xpi="${ext_dir}/ublock-origin.xpi"
+    local atd_xpi="${ext_dir}/auto-tab-discard.xpi"
+    local ublock_url="https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+    local atd_url="https://addons.mozilla.org/firefox/downloads/latest/auto-tab-discard/latest.xpi"
+
+    local ublock_policy_url="file://${ublock_xpi}"
+    local atd_policy_url="file://${atd_xpi}"
+
+    if download_firefox_extension "$ublock_url" "$ublock_xpi"; then
+        log_ok "Extensión uBlock Origin descargada offline: $ublock_xpi"
+    else
+        log_warn "No se pudo pre-descargar uBlock Origin; usando URL de AMO en policies.json"
+        ublock_policy_url="$ublock_url"
+    fi
+
+    if download_firefox_extension "$atd_url" "$atd_xpi"; then
+        log_ok "Extensión Auto Tab Discard descargada offline: $atd_xpi"
+    else
+        log_warn "No se pudo pre-descargar Auto Tab Discard; usando URL de AMO en policies.json"
+        atd_policy_url="$atd_url"
+    fi
+
+    mkdir -p /etc/firefox/policies
+    python3 - "${REPO_ROOT}/config/firefox-policies.json" /etc/firefox/policies/policies.json \
+        "$ublock_policy_url" "$atd_policy_url" <<'PYEOF'
+import json
+import sys
+from pathlib import Path
+
+src, dst, ublock_url, atd_url = sys.argv[1:5]
+data = json.loads(Path(src).read_text(encoding="utf-8"))
+ext = data["policies"]["ExtensionSettings"]
+ext["uBlock0@raymondhill.net"]["install_url"] = ublock_url
+ext["{c2c003ee-bd69-42a2-b0e9-6f34222cb046}"]["install_url"] = atd_url
+Path(dst).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PYEOF
+    chmod 0644 /etc/firefox/policies/policies.json
+    python3 -m json.tool /etc/firefox/policies/policies.json >/dev/null
+
+    install_file "${REPO_ROOT}/config/firefox-lowram.js" /etc/firefox-esr/firefox-esr.js 0644
+    log_ok "Firefox ESR configurado en /etc/firefox/policies/policies.json"
+}
+
+install_freeoffice() {
+    if dpkg-query -W -f='${Status}' softmaker-freeoffice-2024 2>/dev/null | grep -q "install ok installed"; then
+        log_ok "SoftMaker FreeOffice 2024 ya está instalado."
+        return 0
+    fi
+
+    local tmp_script
+    tmp_script="$(mktemp /tmp/install-freeoffice.XXXXXX.sh)"
+    if curl -fsSL --retry 3 --connect-timeout 20 -o "$tmp_script" "https://softmaker.net/down/install-softmaker-freeoffice-2024.sh"; then
+        chmod 0755 "$tmp_script"
+        log_info "Ejecutando instalador oficial de SoftMaker FreeOffice 2024..."
+        DEBIAN_FRONTEND=noninteractive bash "$tmp_script" < /dev/null || \
+            log_warn "El script oficial de FreeOffice devolvió error; verificá manualmente si el repo cambió."
+    else
+        log_warn "No se pudo descargar el instalador de SoftMaker FreeOffice 2024."
+    fi
+    rm -f "$tmp_script"
+}
+
+find_desktop_basename() {
+    local pattern="$1"
+    local match=""
+    match="$(find /usr/share/applications -maxdepth 2 -type f -iname "$pattern" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$match" ]]; then
+        basename "$match"
+    fi
+}
+
+configure_desktop_integrations() {
+    local home_dir="$1"
+
+    local tm_desk pm_desk pr_desk pdf_desk img_desk vid_desk txt_desk
+    tm_desk="$(find_desktop_basename '*textmaker*.desktop')"
+    pm_desk="$(find_desktop_basename '*planmaker*.desktop')"
+    pr_desk="$(find_desktop_basename '*presentations*.desktop')"
+    pdf_desk="$(find_desktop_basename '*qpdfview*.desktop')"
+    img_desk="$(find_desktop_basename '*viewnior*.desktop')"
+    vid_desk="$(find_desktop_basename '*celluloid*.desktop')"
+    txt_desk="$(find_desktop_basename '*mousepad*.desktop')"
+
+    # Refrescar lanzadores en barra inferior XFCE
+    local panel_dir="${home_dir}/.config/xfce4/panel"
+    mkdir -p "${panel_dir}/launcher-2" "${panel_dir}/launcher-3" "${panel_dir}/launcher-4"
+    [[ -f /usr/share/applications/thunar.desktop ]] && cp -f /usr/share/applications/thunar.desktop "${panel_dir}/launcher-2/thunar.desktop"
+    [[ -f /usr/share/applications/firefox-esr.desktop ]] && cp -f /usr/share/applications/firefox-esr.desktop "${panel_dir}/launcher-3/firefox-esr.desktop"
+
+    if [[ -n "$tm_desk" && -f "/usr/share/applications/${tm_desk}" ]]; then
+        cp -f "/usr/share/applications/${tm_desk}" "${panel_dir}/launcher-4/${tm_desk}"
+        local panel_xml="${home_dir}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+        if [[ -f "$panel_xml" && "$tm_desk" != "freeoffice-textmaker.desktop" ]]; then
+            sed -i "s/freeoffice-textmaker\\.desktop/${tm_desk}/g" "$panel_xml"
+        fi
+    fi
+
+    # Asociaciones MIME predeterminadas
+    mkdir -p "${home_dir}/.config"
+    local mime_file="${home_dir}/.config/mimeapps.list"
+    python3 - "$mime_file" "${tm_desk:-}" "${pm_desk:-}" "${pr_desk:-}" \
+        "${pdf_desk:-}" "${img_desk:-}" "${vid_desk:-}" "${txt_desk:-}" <<'PYEOF'
+import configparser
+import sys
+from pathlib import Path
+
+mime_path = Path(sys.argv[1])
+tm, pm, pr, pdf, img, vid, txt = sys.argv[2:9]
+
+cfg = configparser.ConfigParser(interpolation=None)
+cfg.optionxform = str
+if mime_path.exists():
+    cfg.read(mime_path, encoding="utf-8")
+
+if "Default Applications" not in cfg:
+    cfg["Default Applications"] = {}
+d = cfg["Default Applications"]
+
+if tm:
+    for m in (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/msword",
+        "application/rtf",
+    ):
+        d[m] = tm
+if pm:
+    for m in (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-excel",
+    ):
+        d[m] = pm
+if pr:
+    for m in (
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.ms-powerpoint",
+    ):
+        d[m] = pr
+if pdf:
+    d["application/pdf"] = pdf
+if img:
+    for m in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp"):
+        d[m] = img
+if vid:
+    for m in ("video/mp4", "video/x-matroska", "video/webm", "video/avi"):
+        d[m] = vid
+if txt:
+    for m in ("text/plain", "text/markdown"):
+        d[m] = txt
+
+with mime_path.open("w", encoding="utf-8") as fh:
+    cfg.write(fh, space_around_delimiters=False)
+PYEOF
+
+    # Configurar FSearch para indexar /home/<usuario> automáticamente
+    mkdir -p "${home_dir}/.config/fsearch"
+    cat > "${home_dir}/.config/fsearch/fsearch.conf" <<EOF
+[General]
+update_database_on_launch=true
+exclude_hidden_files_and_folders=true
+
+[Database]
+locations=${home_dir};
+EOF
+
+    chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/.config"
+}
+
+main() {
+    require_root
+    require_debian_amd64
+    require_valid_user "$TARGET_USER"
+
+    local home_dir
+    home_dir="$(user_home "$TARGET_USER")"
+
+    log_step "Fase 3: Navegador, Ofimática, Archivos, Multimedia, Editores y Búsqueda"
+
+    configure_firefox
+    install_freeoffice
+
+    local extra_pkgs=()
+    if apt_pkg_available 7zip-rar; then
+        extra_pkgs+=(7zip-rar)
+    fi
+    if apt_pkg_available mtpaint; then
+        extra_pkgs+=(mtpaint)
+    elif apt_pkg_available drawing; then
+        extra_pkgs+=(drawing)
+    fi
+
+    apt_install \
+        fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
+        thunar thunar-archive-plugin thunar-volman xarchiver \
+        unzip zip 7zip unrar-free tumbler \
+        ntfs-3g exfatprogs gvfs gvfs-backends gvfs-fuse udisks2 \
+        mpv celluloid viewnior qpdfview \
+        mousepad geany plocate fsearch catfish \
+        "${extra_pkgs[@]}"
+
+    configure_desktop_integrations "$home_dir"
+
+    enable_service_now plocate-updatedb.timer || true
+    updatedb >/dev/null 2>&1 || true
+
+    log_ok "Fase 3 completada."
+}
+
+main "$@"

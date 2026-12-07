@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# Fase 8: Verificación automática integral de Linux-liviano (Debian 13 amd64).
+
+set -euo pipefail
+
+if [[ "$#" -lt 1 ]]; then
+    echo "Uso: bash tests/verify.sh <usuario> [--allowed-domain ejemplo.org]" >&2
+    exit 1
+fi
+
+TARGET_USER="$1"
+shift
+ALLOWED_DOMAIN=""
+
+while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+        --allowed-domain)
+            ALLOWED_DOMAIN="${2:-}"
+            shift 2
+            ;;
+        *)
+            echo "Opción desconocida: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+PASS_COUNT=0
+WARN_COUNT=0
+FAIL_COUNT=0
+
+pass() {
+    printf '[PASS] %s\n' "$*"
+    PASS_COUNT=$((PASS_COUNT + 1))
+}
+
+warn() {
+    printf '[WARN] %s\n' "$*"
+    WARN_COUNT=$((WARN_COUNT + 1))
+}
+
+fail() {
+    printf '[FAIL] %s\n' "$*" >&2
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+}
+
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    echo "Error: tests/verify.sh debe ejecutarse como root para inspeccionar GRUB, Squid y probar red como '$TARGET_USER'." >&2
+    exit 1
+fi
+
+if ! id "$TARGET_USER" >/dev/null 2>&1; then
+    echo "Error: el usuario '$TARGET_USER' no existe." >&2
+    exit 1
+fi
+
+echo "=== 1. Memoria, zRAM, Energía y Parches ==="
+if command -v zramctl >/dev/null 2>&1 && zramctl --output ALGORITHM --noheadings 2>/dev/null | grep -qi "zstd"; then
+    pass "zRAM activo con compresión zstd"
+else
+    fail "zRAM con zstd no está activo"
+fi
+
+for svc in earlyoom tlp unattended-upgrades systemd-timesyncd; do
+    if systemctl is-active --quiet "$svc"; then
+        pass "Servicio activo: $svc"
+    else
+        fail "Servicio inactivo: $svc"
+    fi
+done
+
+if systemctl is-enabled --quiet fstrim.timer 2>/dev/null; then
+    pass "fstrim.timer habilitado"
+else
+    warn "fstrim.timer no está habilitado"
+fi
+
+if [[ -f /etc/systemd/journald.conf.d/10-lowspace.conf ]]; then
+    pass "Límite de journald configurado (10-lowspace.conf)"
+else
+    fail "Falta /etc/systemd/journald.conf.d/10-lowspace.conf"
+fi
+
+if [[ -r /sys/kernel/mm/lru_gen/enabled ]]; then
+    pass "MGLRU soportado por el kernel ($(cat /sys/kernel/mm/lru_gen/enabled))"
+else
+    warn "MGLRU no expuesto en /sys/kernel/mm/lru_gen/enabled"
+fi
+
+RAM_USED_MB="$(free -m | awk '/^Mem:/ {print $3}')"
+if [[ -n "$RAM_USED_MB" ]]; then
+    if [[ "$RAM_USED_MB" -le 450 ]]; then
+        pass "RAM usada en reposo: ${RAM_USED_MB} MB (<= 450 MB)"
+    elif pgrep -u "$TARGET_USER" -f 'firefox|textmaker|planmaker' >/dev/null 2>&1; then
+        warn "RAM usada actual: ${RAM_USED_MB} MB (hay navegador/ofimática abiertos; cerralos y reiniciá para medir reposo)"
+    else
+        fail "RAM usada en reposo demasiado alta: ${RAM_USED_MB} MB (> 450 MB)"
+    fi
+fi
+
+echo ""
+echo "=== 2. Privilegios y Seguridad de Arranque (GRUB) ==="
+USER_GROUPS="$(id -nG "$TARGET_USER")"
+for bad_grp in sudo adm wheel; do
+    if echo "$USER_GROUPS" | tr ' ' '\n' | grep -qx "$bad_grp"; then
+        fail "El usuario '$TARGET_USER' pertenece al grupo privilegiado '$bad_grp'"
+    else
+        pass "El usuario '$TARGET_USER' NO pertenece a '$bad_grp'"
+    fi
+done
+
+if [[ -f /boot/grub/grub.cfg ]]; then
+    GRUB_MODE="$(stat -c '%a' /boot/grub/grub.cfg)"
+    if [[ "$GRUB_MODE" == "600" ]]; then
+        pass "/boot/grub/grub.cfg con permisos 600"
+    else
+        fail "/boot/grub/grub.cfg tiene permisos $GRUB_MODE (esperado: 600)"
+    fi
+
+    grep -q 'superusers="admin"' /boot/grub/grub.cfg && pass "GRUB define superusers=\"admin\"" || fail "Falta superusers=\"admin\" en grub.cfg"
+    grep -q 'password_pbkdf2' /boot/grub/grub.cfg && pass "GRUB contiene password_pbkdf2" || fail "Falta password_pbkdf2 en grub.cfg"
+    grep -q -- '--unrestricted' /boot/grub/grub.cfg && pass "GRUB tiene --unrestricted en entradas normales" || fail "Falta --unrestricted en grub.cfg"
+    if grep -qi 'recovery mode' /boot/grub/grub.cfg; then
+        fail "Se encontró entrada 'recovery mode' en grub.cfg"
+    else
+        pass "Sin entradas de recovery mode en grub.cfg"
+    fi
+else
+    fail "No se encontró /boot/grub/grub.cfg"
+fi
+
+if [[ -f /etc/grub.d/40_custom && "$(stat -c '%a' /etc/grub.d/40_custom)" == "700" ]]; then
+    pass "/etc/grub.d/40_custom con permisos 700"
+else
+    fail "/etc/grub.d/40_custom ausente o con permisos distintos de 700"
+fi
+
+echo ""
+echo "=== 3. Políticas de Firefox ESR ==="
+POLICY_FILE="/etc/firefox/policies/policies.json"
+if [[ -f "$POLICY_FILE" ]] && python3 -m json.tool "$POLICY_FILE" >/dev/null 2>&1; then
+    pass "policies.json existe y es JSON válido"
+    if python3 - "$POLICY_FILE" <<'PYEOF'
+import json, sys, zipfile
+from pathlib import Path
+
+data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["policies"]
+assert data["Proxy"]["Locked"] is True
+assert data["Proxy"]["HTTPProxy"] == "127.0.0.1:3128"
+assert data["DNSOverHTTPS"]["Enabled"] is False
+assert data["DNSOverHTTPS"]["Locked"] is True
+for ext_id in ("uBlock0@raymondhill.net", "{c2c003ee-bd69-42a2-b0e9-6f34222cb046}"):
+    url = data["ExtensionSettings"][ext_id]["install_url"]
+    if url.startswith("file://"):
+        xpi = Path(url[len("file://"):])
+        assert xpi.is_file() and zipfile.is_zipfile(xpi), f"XPI inválido: {xpi}"
+PYEOF
+    then
+        pass "Políticas de Proxy, DoH y extensiones XPI validadas"
+    else
+        fail "Fallo al validar reglas internas o archivos .xpi de policies.json"
+    fi
+else
+    fail "Falta o es inválido $POLICY_FILE"
+fi
+
+echo ""
+echo "=== 4. Pruebas de Red Anti-Evasión como '$TARGET_USER' ==="
+if [[ -z "$ALLOWED_DOMAIN" && -f /etc/whitelist/domains.txt ]]; then
+    first_rule="$(awk '!/^[[:space:]]*#/ && NF {print $1; exit}' /etc/whitelist/domains.txt || true)"
+    first_rule="${first_rule#.}"
+    if [[ -n "$first_rule" && "$first_rule" != "whitelist-placeholder.invalid" ]]; then
+        if [[ "$first_rule" == "wikipedia.org" ]]; then
+            ALLOWED_DOMAIN="es.wikipedia.org"
+        else
+            ALLOWED_DOMAIN="www.${first_rule}"
+        fi
+    fi
+fi
+ALLOWED_DOMAIN="${ALLOWED_DOMAIN:-es.wikipedia.org}"
+
+if su -s /bin/bash -c "curl -sI --max-time 5 https://example.com >/dev/null 2>&1" "$TARGET_USER"; then
+    fail "Salida directa HTTPS sin proxy funcionó para '$TARGET_USER' (debe fallar)"
+else
+    pass "Salida directa HTTPS sin proxy bloqueada por nftables"
+fi
+
+if su -s /bin/bash -c "curl -sI --max-time 5 https://1.1.1.1 >/dev/null 2>&1" "$TARGET_USER"; then
+    fail "Salida directa por IP (1.1.1.1) funcionó para '$TARGET_USER' (debe fallar)"
+else
+    pass "Salida directa por IP (1.1.1.1) bloqueada por nftables"
+fi
+
+DENIED_CODE="$(su -s /bin/bash -c "curl -x http://127.0.0.1:3128 -s -o /dev/null -w '%{http_code}' --max-time 8 https://dominio-no-permitido-test.invalid || true" "$TARGET_USER")"
+if [[ "$DENIED_CODE" == "403" ]]; then
+    pass "Dominio fuera de lista blanca devolvió HTTP 403 vía Squid"
+else
+    fail "Dominio fuera de lista blanca devolvió '$DENIED_CODE' (esperado: 403)"
+fi
+
+ALLOWED_CODE="$(su -s /bin/bash -c "curl -x http://127.0.0.1:3128 -s -o /dev/null -w '%{http_code}' --max-time 12 https://${ALLOWED_DOMAIN} || true" "$TARGET_USER")"
+if [[ "$ALLOWED_CODE" =~ ^(200|301|302|307|308)$ ]]; then
+    pass "Dominio permitido (${ALLOWED_DOMAIN}) devolvió HTTP ${ALLOWED_CODE} vía Squid"
+else
+    warn "Dominio permitido (${ALLOWED_DOMAIN}) devolvió '${ALLOWED_CODE}' (verificá conexión a internet o que el dominio esté en whitelist)"
+fi
+
+GW_IP="$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}' || true)"
+if [[ -n "$GW_IP" ]]; then
+    if su -s /bin/bash -c "ping -c 1 -W 2 '$GW_IP' >/dev/null 2>&1" "$TARGET_USER"; then
+        pass "Ping al gateway LAN ($GW_IP) operativo para '$TARGET_USER'"
+    else
+        fail "Ping al gateway LAN ($GW_IP) falló para '$TARGET_USER'"
+    fi
+else
+    warn "No hay gateway predeterminado en tabla de rutas para probar ping LAN"
+fi
+
+if sshd -T 2>/dev/null | grep -qi '^permitrootlogin no$' && sshd -T 2>/dev/null | grep -qi "^allowusers .*\\b${TARGET_USER}\\b"; then
+    pass "sshd restringido: PermitRootLogin no y AllowUsers incluye '$TARGET_USER'"
+else
+    fail "sshd no cumple PermitRootLogin no / AllowUsers $TARGET_USER"
+fi
+
+echo ""
+echo "=== 5. Hardware, Aplicaciones y Herramientas de 0 MB ==="
+for svc in cups avahi-daemon bluetooth NetworkManager ssh squid nftables; do
+    if systemctl is-active --quiet "$svc"; then
+        pass "Servicio activo: $svc"
+    else
+        fail "Servicio inactivo: $svc"
+    fi
+done
+
+for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check; do
+    if command -v "$bin" >/dev/null 2>&1; then
+        pass "Ejecutable presente: $bin"
+    else
+        fail "Ejecutable faltante: $bin"
+    fi
+done
+
+if dpkg-query -W -f='${Status}' softmaker-freeoffice-2024 2>/dev/null | grep -q "install ok installed"; then
+    pass "SoftMaker FreeOffice 2024 instalado"
+else
+    warn "SoftMaker FreeOffice 2024 no detectado vía dpkg"
+fi
+
+if command -v rquickshare >/dev/null 2>&1 || dpkg-query -W -f='${Status}' open-quickshare 2>/dev/null | grep -q "install ok installed"; then
+    pass "open-quickshare instalado"
+else
+    warn "open-quickshare no detectado"
+fi
+
+if command -v localsend_app >/dev/null 2>&1 || command -v localsend >/dev/null 2>&1 || dpkg-query -W -f='${Status}' localsend 2>/dev/null | grep -q "install ok installed"; then
+    pass "LocalSend instalado"
+else
+    warn "LocalSend no detectado"
+fi
+
+POLKIT_POLICY="/usr/share/polkit-1/actions/org.local.whitelist-manager.policy"
+if [[ -f "$POLKIT_POLICY" ]] && grep -q 'org.freedesktop.policykit.exec.allow_gui' "$POLKIT_POLICY" && grep -q '<allow_active>auth_admin</allow_active>' "$POLKIT_POLICY"; then
+    pass "Política Polkit de lista blanca válida (allow_gui + auth_admin)"
+else
+    fail "Política Polkit inválida o faltante: $POLKIT_POLICY"
+fi
+
+if [[ -f /etc/timeshift/timeshift.json ]] && python3 - /etc/timeshift/timeshift.json <<'PYEOF'
+import json, sys
+from pathlib import Path
+d = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+for k in ("schedule_monthly", "schedule_weekly", "schedule_daily", "schedule_hourly", "schedule_boot"):
+    assert d.get(k) == "false", f"{k}={d.get(k)}"
+PYEOF
+then
+    pass "Timeshift configurado en modo estrictamente manual"
+else
+    fail "Timeshift tiene horarios automáticos o falta /etc/timeshift/timeshift.json"
+fi
+
+echo ""
+echo "============================================================"
+printf 'Resumen verify.sh: %d PASS | %d WARN | %d FAIL\n' "$PASS_COUNT" "$WARN_COUNT" "$FAIL_COUNT"
+echo "============================================================"
+
+if [[ "$FAIL_COUNT" -gt 0 ]]; then
+    exit 1
+fi
+exit 0

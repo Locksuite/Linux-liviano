@@ -1,0 +1,4 @@
+# /etc/default/earlyoom
+# Evita que el sistema se congele cuando Firefox llena los 2 GB de RAM.
+# Mata primero pestañas/procesos de contenido web y protege Xorg, LightDM, XFCE y Squid.
+EARLYOOM_ARGS="-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|sshd|squid|Xorg|lightdm|xfwm4|xfce4-panel)$' --prefer '(^|/)(firefox-esr|Web Content|Isolated Web Co)$'"

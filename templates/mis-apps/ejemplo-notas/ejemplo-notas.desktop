@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Notas Rápidas (Ejemplo IA)
+Comment=App de ejemplo ultraliviana en Python Tkinter
+Exec=/usr/bin/python3 /home/__USER__/mis-apps/ejemplo-notas/notas.py
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+  <action>
+    <icon>utilities-terminal</icon>
+    <name>Abrir terminal aquí</name>
+    <submenu></submenu>
+    <unique-id>1700000001-1</unique-id>
+    <command>xfce4-terminal --working-directory=%f</command>
+    <description>Abre la terminal en la carpeta seleccionada</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <directories/>
+  </action>
+  <action>
+    <icon>edit-find</icon>
+    <name>Buscar archivos aquí (Catfish)</name>
+    <submenu></submenu>
+    <unique-id>1700000002-2</unique-id>
+    <command>catfish %f</command>
+    <description>Busca archivos dentro de la carpeta seleccionada</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <directories/>
+  </action>
+  <action>
+    <icon>edit-copy</icon>
+    <name>Copiar ruta al portapapeles</name>
+    <submenu></submenu>
+    <unique-id>1700000003-3</unique-id>
+    <command>printf '%s' %f | xclip -selection clipboard</command>
+    <description>Copia la ruta completa del archivo o carpeta</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>send-to</icon>
+    <name>Enviar por Quick Share</name>
+    <submenu></submenu>
+    <unique-id>1700000004-4</unique-id>
+    <command>rquickshare --send %F</command>
+    <description>Envía los archivos seleccionados a un Android o PC cercana</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>dialog-information</icon>
+    <name>Calcular huella SHA-256</name>
+    <submenu></submenu>
+    <unique-id>1700000005-5</unique-id>
+    <command>/usr/local/bin/sha256-check %F</command>
+    <description>Verifica la integridad SHA-256 del archivo seleccionado</description>
+    <range>*</range>
+    <patterns>*</patterns>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+</actions>

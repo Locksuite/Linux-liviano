@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Fase 5: Entorno de desarrollo IA en ~/mis-apps/, Estado del Sistema y Timeshift estrictamente manual.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=../lib/common.sh
+source "${REPO_ROOT}/lib/common.sh"
+
+TARGET_USER="${1:-${TARGET_USER:-}}"
+
+main() {
+    require_root
+    require_debian_amd64
+    require_valid_user "$TARGET_USER"
+
+    local home_dir
+    home_dir="$(user_home "$TARGET_USER")"
+
+    log_step "Fase 5: Entorno de desarrollo IA, Estado del Sistema y Timeshift manual"
+
+    apt_install \
+        python3 python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 \
+        git timeshift
+
+    # Preparar ~/mis-apps/ con plantilla Tkinter/Web y guía para agentes IA
+    local apps_dir="${home_dir}/mis-apps"
+    local user_desktop_dir="${home_dir}/.local/share/applications"
+    mkdir -p "${apps_dir}/ejemplo-notas" "$user_desktop_dir"
+
+    install_file "${REPO_ROOT}/templates/mis-apps/GUIA_IA.md" "${apps_dir}/GUIA_IA.md" 0644 "${TARGET_USER}:${TARGET_USER}"
+    install_file "${REPO_ROOT}/templates/mis-apps/crear-app.sh" "${apps_dir}/crear-app.sh" 0755 "${TARGET_USER}:${TARGET_USER}"
+    install_file "${REPO_ROOT}/templates/mis-apps/ejemplo-notas/notas.py" "${apps_dir}/ejemplo-notas/notas.py" 0755 "${TARGET_USER}:${TARGET_USER}"
+
+    sed "s/__USER__/${TARGET_USER}/g" \
+        "${REPO_ROOT}/templates/mis-apps/ejemplo-notas/ejemplo-notas.desktop" \
+        > "${user_desktop_dir}/ejemplo-notas.desktop"
+    chmod 0644 "${user_desktop_dir}/ejemplo-notas.desktop"
+    chown -R "${TARGET_USER}:${TARGET_USER}" "$apps_dir" "$user_desktop_dir"
+
+    # Configurar Timeshift estrictamente manual (0 MB RAM y sin snapshots automáticos)
+    mkdir -p /etc/timeshift
+    backup_file /etc/timeshift/timeshift.json
+    local root_uuid=""
+    if command -v findmnt >/dev/null 2>&1; then
+        root_uuid="$(findmnt -no UUID / 2>/dev/null || true)"
+    fi
+
+    python3 - "${REPO_ROOT}/config/timeshift-manual.json" /etc/timeshift/timeshift.json "$root_uuid" <<'PYEOF'
+import json
+import sys
+from pathlib import Path
+
+src, dst, root_uuid = sys.argv[1:4]
+data = json.loads(Path(src).read_text(encoding="utf-8"))
+if root_uuid:
+    data["backup_device_uuid"] = root_uuid
+    data["parent_device_uuid"] = root_uuid
+for key in ("schedule_monthly", "schedule_weekly", "schedule_daily", "schedule_hourly", "schedule_boot"):
+    data[key] = "false"
+Path(dst).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PYEOF
+    chmod 0644 /etc/timeshift/timeshift.json
+
+    # Desactivar cualquier cron automático residual de Timeshift
+    rm -f /etc/cron.d/timeshift-hourly /etc/cron.d/timeshift-boot 2>/dev/null || true
+
+    # Instalar monitor bajo demanda Estado del Sistema (0 MB RAM en reposo)
+    install_file "${REPO_ROOT}/tools/estado_sistema.py" /usr/local/bin/estado-sistema 0755
+    install_file "${REPO_ROOT}/tools/estado-sistema.desktop" /usr/share/applications/estado-sistema.desktop 0644
+
+    local launcher5_dir="${home_dir}/.config/xfce4/panel/launcher-5"
+    mkdir -p "$launcher5_dir"
+    cp -f /usr/share/applications/estado-sistema.desktop "${launcher5_dir}/estado-sistema.desktop"
+    chown -R "${TARGET_USER}:${TARGET_USER}" "$launcher5_dir"
+
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
+
+    log_ok "Fase 5 completada."
+}
+
+main "$@"

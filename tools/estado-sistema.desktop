@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Estado del Sistema
+Comment=Ver RAM, zRAM, temperatura, batería, servicios e IP LAN para SFTP
+Exec=/usr/local/bin/estado-sistema
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Monitor;Utility;
+StartupNotify=true
+Keywords=ram;zram;sftp;ip;servicios;temperatura;
