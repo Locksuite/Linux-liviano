@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Pruebas unitarias para whitelist_core y estado_sistema."""
+"""Pruebas unitarias para whitelist_presets, whitelist_core y estado_sistema."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +16,67 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 import estado_sistema  # noqa: E402
 import whitelist_core  # noqa: E402
+import whitelist_presets  # noqa: E402
+
+
+class TestWhitelistPresets(unittest.TestCase):
+    def test_catalog_structure_and_25_services(self) -> None:
+        self.assertEqual(len(whitelist_presets.SERVICE_PRESETS), 25)
+        enabled_default = [p.id for p in whitelist_presets.SERVICE_PRESETS if p.enabled_by_default]
+        self.assertEqual(
+            set(enabled_default),
+            {"gmail", "google-chat", "google-drive", "google-photos", "prog", "mitmachim", "mercadopago"},
+        )
+        for svc in whitelist_presets.SERVICE_PRESETS:
+            with self.subTest(service=svc.id):
+                self.assertTrue(svc.title)
+                self.assertTrue(svc.description)
+                self.assertTrue(svc.open_url.startswith("https://"))
+                self.assertGreater(len(svc.domains), 0)
+                for dom in svc.domains:
+                    self.assertTrue(whitelist_core.is_valid_pattern(dom), f"Patrón inválido: {dom}")
+                    self.assertNotIn(dom, {"google.com", "googleapis.com", "gstatic.com", "googleusercontent.com"})
+
+    def test_kosher_block_priority(self) -> None:
+        cfg = whitelist_core.default_config()
+        for blocked_host in (
+            "google.com",
+            "www.google.com",
+            "gemini.google.com",
+            "aistudio.google.com",
+            "appsgenaiserver-pa.clients6.google.com",
+            "us-central1-aiplatform.googleapis.com",
+            "example-com.translate.goog",
+            "play.mercadolibre.com.ar",
+        ):
+            with self.subTest(blocked_host=blocked_host):
+                self.assertFalse(cfg.is_allowed(blocked_host))
+                self.assertTrue(cfg.is_hard_blocked(blocked_host))
+
+        for allowed_host in (
+            "mail.google.com",
+            "drive.google.com",
+            "docs.google.com",
+            "photos.google.com",
+            "lh3.googleusercontent.com",
+            "www.prog.co.il",
+            "mitmachim.top",
+            "www.mercadopago.com.ar",
+            "www.mercadolibre.com",
+        ):
+            with self.subTest(allowed_host=allowed_host):
+                self.assertTrue(cfg.is_allowed(allowed_host))
+
+        # Mercado Libre marketplace sigue bloqueado aunque Mercado Pago esté activo
+        self.assertFalse(cfg.is_allowed("www.mercadolibre.com.ar"))
+        self.assertFalse(cfg.is_allowed("articulo.mercadolibre.com.ar"))
+
+    def test_explain_blocked_notes_and_ocsp_heuristic(self) -> None:
+        self.assertIn("Bloqueo fijo", whitelist_presets.explain_blocked("www.google.com") or "")
+        self.assertIn("YouTube", whitelist_presets.explain_blocked("www.youtube.com") or "")
+        self.assertIn("Mercado Libre", whitelist_presets.explain_blocked("www.mercadolibre.com.ar") or "")
+        self.assertIn("OCSP/CRL", whitelist_presets.explain_blocked("ocsp2.afip.gob.ar") or "")
+        self.assertIsNone(whitelist_presets.explain_blocked("desconocido-sitio.org"))
 
 
 class TestWhitelistCore(unittest.TestCase):
@@ -49,6 +110,33 @@ class TestWhitelistCore(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     whitelist_core.normalize_domain(bad)
 
+    def test_locksuite_pattern_matching_and_validation(self) -> None:
+        self.assertTrue(whitelist_core.is_valid_pattern("ejemplo.com"))
+        self.assertTrue(whitelist_core.is_valid_pattern("=www.ejemplo.com"))
+        self.assertTrue(whitelist_core.is_valid_pattern("*.ejemplo.com"))
+        self.assertTrue(whitelist_core.is_valid_pattern("lh*.googleusercontent.com"))
+        self.assertTrue(whitelist_core.is_valid_pattern("*-docs.googleusercontent.com"))
+
+        for bad in ("com", "co.il", "com.ar", "a*.co.il", "1.2.3.4", "**.x.com", "a.*.com", "=*.x.com"):
+            with self.subTest(bad=bad):
+                self.assertFalse(whitelist_core.is_valid_pattern(bad))
+
+        self.assertTrue(whitelist_core.pattern_matches("=kore.co.il", "kore.co.il"))
+        self.assertFalse(whitelist_core.pattern_matches("=kore.co.il", "ads.kore.co.il"))
+        self.assertTrue(whitelist_core.pattern_matches("*.ejemplo.com", "sub.ejemplo.com"))
+        self.assertFalse(whitelist_core.pattern_matches("*.ejemplo.com", "ejemplo.com"))
+        self.assertTrue(whitelist_core.pattern_matches("lh*.googleusercontent.com", "lh3.googleusercontent.com"))
+        self.assertFalse(whitelist_core.pattern_matches("lh*.googleusercontent.com", "a.lh3.googleusercontent.com"))
+
+        self.assertEqual(
+            whitelist_core.normalize_user_input("https://www.Sefaria.org/texts", exact=True),
+            "=www.sefaria.org",
+        )
+        self.assertEqual(
+            whitelist_core.normalize_user_input("lh*.googleusercontent.com"),
+            "lh*.googleusercontent.com",
+        )
+
     def test_deduplicate_and_prune_squid_overlaps(self) -> None:
         raw = [
             ".google.com",
@@ -70,6 +158,64 @@ class TestWhitelistCore(unittest.TestCase):
             raw = p.read_text(encoding="utf-8")
             self.assertIn(whitelist_core.PLACEHOLDER_SENTINEL, raw)
             self.assertEqual(whitelist_core.read_whitelist(p), [])
+
+    def test_compile_squid_files_and_regex_conversion(self) -> None:
+        self.assertEqual(whitelist_core.pattern_to_squid_rule("ejemplo.com"), ("dstdomain", ".ejemplo.com"))
+        self.assertEqual(whitelist_core.pattern_to_squid_rule("=www.ejemplo.com"), ("dstdomain", "www.ejemplo.com"))
+        self.assertEqual(whitelist_core.pattern_to_squid_rule("*.ejemplo.com"), ("dstdom_regex", r"^.+\.ejemplo\.com$"))
+        self.assertEqual(
+            whitelist_core.pattern_to_squid_rule("lh*.googleusercontent.com"),
+            ("dstdom_regex", r"^lh[^.]*\.googleusercontent\.com$"),
+        )
+        self.assertEqual(
+            whitelist_core.pattern_to_squid_rule("*-aiplatform.googleapis.com"),
+            ("dstdom_regex", r"^[^.]*-aiplatform\.googleapis\.com$"),
+        )
+
+        cfg = whitelist_core.default_config()
+        whitelist_core.toggle_pack(cfg, "hebcal", True)  # hebcal.com + prog www.hebcal.com -> deduplicado sin choque
+        compiled = whitelist_core.compile_squid_files(cfg)
+        self.assertIn(".hebcal.com", compiled["domains.txt"])
+        self.assertNotIn("\n.www.hebcal.com\n", compiled["domains.txt"])
+        self.assertIn(r"^lh[^.]*\.googleusercontent\.com$", compiled["domains_regex.txt"])
+        self.assertIn("\ngoogle.com\n", compiled["blocked_domains.txt"])
+        self.assertIn("\n.www.google.com\n", compiled["blocked_domains.txt"])
+        self.assertIn(r"^[^.]*-aiplatform\.googleapis\.com$", compiled["blocked_regex.txt"])
+
+        # Verificar que todos los regex compilados son regex válidos
+        for fname in ("domains_regex.txt", "blocked_regex.txt"):
+            for line in compiled[fname].splitlines():
+                if line and not line.startswith("#"):
+                    re.compile(line)
+
+        # Con todo desactivado usa sentinels inertes
+        empty_cfg = whitelist_core.WhitelistConfig(packs=[])
+        empty_compiled = whitelist_core.compile_squid_files(empty_cfg)
+        self.assertIn(whitelist_core.PLACEHOLDER_SENTINEL, empty_compiled["domains.txt"])
+        self.assertIn(whitelist_core.REGEX_PLACEHOLDER_SENTINEL, empty_compiled["domains_regex.txt"])
+        self.assertIn(whitelist_core.PLACEHOLDER_SENTINEL, empty_compiled["blocked_domains.txt"])
+        self.assertIn(whitelist_core.REGEX_PLACEHOLDER_SENTINEL, empty_compiled["blocked_regex.txt"])
+
+    def test_preset_sync_and_legacy_migration(self) -> None:
+        cfg = whitelist_core.default_config()
+        self.assertFalse(whitelist_core.preset_sync(cfg))  # idempotente
+
+        # Remover un dominio de un preset de fábrica se guarda en excluded y se respeta
+        removed = whitelist_core.remove_domain_from_config(cfg, "contacts.google.com", pack_key="gmail")
+        self.assertEqual(removed, 1)
+        self.assertIn("contacts.google.com", whitelist_core.find_pack(cfg, "gmail").excluded)
+        whitelist_core.preset_sync(cfg)
+        self.assertNotIn("contacts.google.com", whitelist_core.find_pack(cfg, "gmail").domains)
+
+        # Migración desde domains.txt legado sin config.json
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            legacy_dom = tdir / "domains.txt"
+            legacy_dom.write_text(".wikipedia.org\nexacto.ejemplo.org\n", encoding="utf-8")
+            migrated = whitelist_core.load_config(tdir / "config.json", legacy_domains_path=legacy_dom)
+            self.assertTrue(migrated.is_allowed("es.wikipedia.org"))
+            self.assertTrue(migrated.is_allowed("exacto.ejemplo.org"))
+            self.assertFalse(migrated.is_allowed("sub.exacto.ejemplo.org"))
 
     def test_parse_squid_denied_log(self) -> None:
         sample = "\n".join(
@@ -109,81 +255,111 @@ class TestWhitelistCore(unittest.TestCase):
         self.assertEqual(whitelist_core.test_domain_against_list("docs.python.org", rules), (True, "docs.python.org"))
         self.assertEqual(whitelist_core.test_domain_against_list("pypi.org", rules), (False, None))
 
-    def test_apply_whitelist_atomically_success_validation_fail_and_reload_rollback(self) -> None:
+        cfg = whitelist_core.default_config()
+        res_ok = whitelist_core.test_domain_against_config("https://mail.google.com/mail/u/0/", cfg)
+        self.assertTrue(res_ok["allowed"])
+        self.assertFalse(res_ok["hard_blocked"])
+
+        res_block = whitelist_core.test_domain_against_config("https://www.google.com/search?q=hola", cfg)
+        self.assertFalse(res_block["allowed"])
+        self.assertTrue(res_block["hard_blocked"])
+
+    def test_apply_config_atomically_success_validation_fail_and_rollback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
-            domains_path = tdir / "domains.txt"
-            domains_path.write_text(".initial.org\n", encoding="utf-8")
+            wl_dir = tdir / "whitelist"
+            cfg_path = wl_dir / "config.json"
 
             squid_conf = tdir / "squid.conf"
             squid_conf.write_text(
-                f'acl whitelist dstdomain "{domains_path}"\nhttp_access deny all\n',
+                "\n".join(
+                    [
+                        f'acl blocklist dstdomain "{wl_dir / "blocked_domains.txt"}"',
+                        f'acl blocklist_regex dstdom_regex -i "{wl_dir / "blocked_regex.txt"}"',
+                        f'acl whitelist dstdomain "{wl_dir / "domains.txt"}"',
+                        f'acl whitelist_regex dstdom_regex -i "{wl_dir / "domains_regex.txt"}"',
+                        "http_access deny all",
+                    ]
+                )
+                + "\n",
                 encoding="utf-8",
             )
             audit_log = tdir / "audit.log"
 
-            fake_squid = tdir / "fake_squid.sh"
+            fake_squid = tdir / "fake_squid.py"
             fake_squid.write_text(
-                """#!/usr/bin/env bash
-set -euo pipefail
-conf="$4"
-dom_file="$(sed -n 's/.*dstdomain "\\([^"]*\\)".*/\\1/p' "$conf" | head -n 1)"
-test -f "$dom_file"
-if grep -qi "bad_syntax_trigger" "$dom_file"; then
-    echo "ERROR: bad acl" >&2
-    exit 1
-fi
-exit 0
+                """import re, sys
+from pathlib import Path
+conf = Path(sys.argv[4]).read_text(encoding="utf-8")
+paths = re.findall(r'"([^"]+)"', conf)
+assert len(paths) == 4, f"esperados 4 archivos ACL, recibidos {paths}"
+for p in paths:
+    txt = Path(p).read_text(encoding="utf-8")
+    if "bad-syntax-trigger.invalid" in txt:
+        sys.stderr.write("ERROR: bad acl\\n")
+        sys.exit(1)
+sys.exit(0)
 """,
                 encoding="utf-8",
             )
-            fake_squid.chmod(0o755)
 
-            reload_ok = tdir / "reload_ok.sh"
-            reload_ok.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-            reload_ok.chmod(0o755)
+            reload_ok = tdir / "reload_ok.py"
+            reload_ok.write_text("import sys; sys.exit(0)\n", encoding="utf-8")
+            reload_fail = tdir / "reload_fail.py"
+            reload_fail.write_text("import sys; sys.stderr.write('reload failed\\n'); sys.exit(1)\n", encoding="utf-8")
 
-            reload_fail = tdir / "reload_fail.sh"
-            reload_fail.write_text("#!/usr/bin/env bash\necho 'reload failed' >&2\nexit 1\n", encoding="utf-8")
-            reload_fail.chmod(0o755)
-
-            # 1. Camino exitoso
-            res = whitelist_core.apply_whitelist_atomically(
-                [".wikipedia.org", "wikipedia.org", ".rae.es"],
-                domains_path=domains_path,
+            # 1. Camino exitoso inicial
+            cfg1 = whitelist_core.default_config()
+            whitelist_core.toggle_pack(cfg1, "sefaria", True)
+            res = whitelist_core.apply_config_atomically(
+                cfg1,
+                config_path=cfg_path,
+                whitelist_dir=wl_dir,
                 squid_conf_path=squid_conf,
-                squid_bin=str(fake_squid),
-                reload_cmd=(str(reload_ok),),
+                squid_cmd=(sys.executable, str(fake_squid)),
+                reload_cmd=(sys.executable, str(reload_ok)),
                 audit_log_path=audit_log,
                 action_summary="Test OK",
             )
-            self.assertEqual(res["entries"], [".rae.es", ".wikipedia.org"])
-            self.assertEqual(whitelist_core.read_whitelist(domains_path), [".rae.es", ".wikipedia.org"])
-            self.assertTrue(audit_log.exists())
+            self.assertGreater(res["active_services"], 7)
+            self.assertTrue(cfg_path.exists())
+            self.assertTrue((wl_dir / "domains.txt").exists())
+            self.assertTrue((wl_dir / "domains_regex.txt").exists())
+            self.assertTrue((wl_dir / "blocked_domains.txt").exists())
+            self.assertTrue((wl_dir / "blocked_regex.txt").exists())
+            self.assertIn("www.sefaria.org", (wl_dir / "domains.txt").read_text(encoding="utf-8"))
 
-            # 2. Fallo de validación squid -k parse: archivo vivo intacto
+            # 2. Fallo de validación squid -k parse: config viva intacta
+            cfg2 = whitelist_core.load_config(cfg_path)
+            whitelist_core.add_domain_to_pack(cfg2, "bad-syntax-trigger.invalid")
             with self.assertRaises(whitelist_core.WhitelistValidationError):
-                whitelist_core.apply_whitelist_atomically(
-                    ["BAD_SYNTAX_TRIGGER"],
-                    domains_path=domains_path,
+                whitelist_core.apply_config_atomically(
+                    cfg2,
+                    config_path=cfg_path,
+                    whitelist_dir=wl_dir,
                     squid_conf_path=squid_conf,
-                    squid_bin=str(fake_squid),
-                    reload_cmd=(str(reload_ok),),
+                    squid_cmd=(sys.executable, str(fake_squid)),
+                    reload_cmd=(sys.executable, str(reload_ok)),
                     audit_log_path=audit_log,
                 )
-            self.assertEqual(whitelist_core.read_whitelist(domains_path), [".rae.es", ".wikipedia.org"])
+            self.assertNotIn("bad-syntax-trigger.invalid", (wl_dir / "domains.txt").read_text(encoding="utf-8"))
 
-            # 3. Fallo en reload: rollback automático al estado previo (.bak)
+            # 3. Fallo en reload: rollback completo de config.json y ACLs
+            cfg3 = whitelist_core.load_config(cfg_path)
+            whitelist_core.toggle_pack(cfg3, "hebrewbooks", True)
             with self.assertRaises(whitelist_core.WhitelistApplyError):
-                whitelist_core.apply_whitelist_atomically(
-                    [".nuevo.org"],
-                    domains_path=domains_path,
+                whitelist_core.apply_config_atomically(
+                    cfg3,
+                    config_path=cfg_path,
+                    whitelist_dir=wl_dir,
                     squid_conf_path=squid_conf,
-                    squid_bin=str(fake_squid),
-                    reload_cmd=(str(reload_fail),),
+                    squid_cmd=(sys.executable, str(fake_squid)),
+                    reload_cmd=(sys.executable, str(reload_fail)),
                     audit_log_path=audit_log,
                 )
-            self.assertEqual(whitelist_core.read_whitelist(domains_path), [".rae.es", ".wikipedia.org"])
+            reloaded = whitelist_core.load_config(cfg_path)
+            self.assertFalse(whitelist_core.find_pack(reloaded, "hebrewbooks").enabled)
+            self.assertNotIn("hebrewbooks.org", (wl_dir / "domains.txt").read_text(encoding="utf-8"))
 
 
 class TestEstadoSistema(unittest.TestCase):

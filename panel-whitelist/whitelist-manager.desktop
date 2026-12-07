@@ -1,11 +1,11 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Gestor de Lista Blanca
-Comment=Administrar dominios de internet permitidos (requiere contraseña de administrador)
+Name=LockSuite — Gestor de Lista Blanca
+Comment=Administrar servicios y dominios permitidos (requiere contraseña de administrador)
 Exec=pkexec /usr/local/bin/whitelist-manager
 Icon=security-high
 Terminal=false
 Categories=System;Settings;Security;
 StartupNotify=true
-Keywords=whitelist;squid;internet;dominios;bloqueo;
+Keywords=locksuite;whitelist;squid;internet;dominios;bloqueo;

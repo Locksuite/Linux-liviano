@@ -18,6 +18,8 @@ main() {
     chmod 0755 /usr/local/lib/whitelist-panel
     chown root:root /usr/local/lib/whitelist-panel
 
+    install_file "${REPO_ROOT}/panel-whitelist/whitelist_presets.py" \
+        /usr/local/lib/whitelist-panel/whitelist_presets.py 0644 root:root
     install_file "${REPO_ROOT}/panel-whitelist/whitelist_core.py" \
         /usr/local/lib/whitelist-panel/whitelist_core.py 0644 root:root
     install_file "${REPO_ROOT}/panel-whitelist/whitelist_manager.py" \

@@ -24,17 +24,16 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 ---
 
-## 2. Cómo Habilitar Sitios en la Lista Blanca
+## 2. Cómo Habilitar Sitios en la Lista Blanca (Estilo LockSuite)
 
-1. Abrí **Inicio → Gestor de Lista Blanca**.
+1. Abrí **Inicio → LockSuite — Gestor de Lista Blanca**.
 2. Ingresá la **contraseña secreta de administrador (`root`)**.
-3. Para agregar un sitio nuevo:
-   - En la pestaña **1. Dominios permitidos**, escribí el dominio (ej. `wikipedia.org`) dejando tildado **Incluir subdominios** y tocá **Agregar** → **Guardar y aplicar cambios**.
-4. Si un sitio aprobado carga roto (sin imágenes o estilos):
-   - Abrí la pestaña **2. Bloqueados recientemente** y tocá **Actualizar registro**.
-   - Ahí aparecen los subdominios o CDNs que Squid bloqueó en los últimos intentos.
-   - Seleccionalos y tocá **Permitir (.dominio + subdominios) y aplicar**.
-5. En la pestaña **3. Perfiles, Pruebas y Respaldo** tenés botones de 1 clic para paquetes populares (Wikipedia, GitHub, ChatGPT, Claude, Google Docs, etc.) y exportación de respaldo.
+3. **Servicios preconfigurados en 1 clic:** en la sección **📋 Lista Blanca** tenés 25 tarjetas listas (Gmail, Google Drive, Docs, Photos, Meet, Traductor, Zoom, Sefaria, HebrewBooks, AlHaTorah, Kol Halashon, Otzar, Hebcal, MyZmanim, Prog, Mitmachim, Kore, JDN, Mercado Pago, ARCA, Mi Argentina, etc.). Tocá **Permitir ...** (y luego **Abrir ↗** para entrar directo sin pasar por portadas bloqueadas) o **Bloquear ...** según necesites. El buscador de Google y Gemini siguen bloqueados por el **Bloqueo fijo**.
+4. **Agregar un dominio manual:** tocá **+ Agregar Dominio**, escribí la URL o patrón (`ejemplo.com`, `*.ejemplo.com`, `=www.ejemplo.com`) y elegí el paquete de destino (ej. `Personalizados`).
+5. **Si un sitio aprobado carga roto (sin imágenes o estilos):**
+   - Abrí **🔍 Bloqueados Recientes**, elegí la ventana **Últimos 30 seg** y tocá **Actualizar registro**.
+   - Verás los dominios bloqueados con una nota explicativa si son publicidad, buscador o CDN necesarios; tocá **✓ Permitir** o **Exacto**.
+6. En **⚙️ Configuración** podés probar si una URL está permitida o bloqueada, exportar/importar respaldos `.json` o `.txt`, restaurar paquetes de fábrica y ver el registro de cambios.
 
 ---
 

@@ -166,18 +166,28 @@ fi
 
 echo ""
 echo "=== 4. Pruebas de Red Anti-Evasión como '$TARGET_USER' ==="
+for wl_file in config.json domains.txt domains_regex.txt blocked_domains.txt blocked_regex.txt; do
+    if [[ -f "/etc/whitelist/${wl_file}" ]]; then
+        pass "Archivo LockSuite presente: /etc/whitelist/${wl_file}"
+    else
+        fail "Falta /etc/whitelist/${wl_file}"
+    fi
+done
+
 if [[ -z "$ALLOWED_DOMAIN" && -f /etc/whitelist/domains.txt ]]; then
-    first_rule="$(awk '!/^[[:space:]]*#/ && NF {print $1; exit}' /etc/whitelist/domains.txt || true)"
-    first_rule="${first_rule#.}"
-    if [[ -n "$first_rule" && "$first_rule" != "whitelist-placeholder.invalid" ]]; then
-        if [[ "$first_rule" == "wikipedia.org" ]]; then
-            ALLOWED_DOMAIN="es.wikipedia.org"
-        else
-            ALLOWED_DOMAIN="www.${first_rule}"
+    if grep -qxF '.mail.google.com' /etc/whitelist/domains.txt; then
+        ALLOWED_DOMAIN="mail.google.com"
+    elif grep -qxF '.prog.co.il' /etc/whitelist/domains.txt; then
+        ALLOWED_DOMAIN="www.prog.co.il"
+    else
+        first_rule="$(awk '!/^[[:space:]]*#/ && NF {print $1; exit}' /etc/whitelist/domains.txt || true)"
+        first_rule="${first_rule#.}"
+        if [[ -n "$first_rule" && "$first_rule" != "whitelist-placeholder.invalid" ]]; then
+            ALLOWED_DOMAIN="$first_rule"
         fi
     fi
 fi
-ALLOWED_DOMAIN="${ALLOWED_DOMAIN:-es.wikipedia.org}"
+ALLOWED_DOMAIN="${ALLOWED_DOMAIN:-mail.google.com}"
 
 if su -s /bin/bash -c "curl -sI --max-time 5 https://example.com >/dev/null 2>&1" "$TARGET_USER"; then
     fail "Salida directa HTTPS sin proxy funcionó para '$TARGET_USER' (debe fallar)"
@@ -196,6 +206,13 @@ if [[ "$DENIED_CODE" == "403" ]]; then
     pass "Dominio fuera de lista blanca devolvió HTTP 403 vía Squid"
 else
     fail "Dominio fuera de lista blanca devolvió '$DENIED_CODE' (esperado: 403)"
+fi
+
+KOSHER_BLOCK_CODE="$(su -s /bin/bash -c "curl -x http://127.0.0.1:3128 -s -o /dev/null -w '%{http_code}' --max-time 8 https://www.google.com || true" "$TARGET_USER")"
+if [[ "$KOSHER_BLOCK_CODE" == "403" ]]; then
+    pass "Bloqueo fijo Kosher activo: www.google.com devolvió HTTP 403 vía Squid"
+else
+    fail "Bloqueo fijo Kosher falló para www.google.com: devolvió '$KOSHER_BLOCK_CODE' (esperado: 403)"
 fi
 
 ALLOWED_CODE="$(su -s /bin/bash -c "curl -x http://127.0.0.1:3128 -s -o /dev/null -w '%{http_code}' --max-time 12 https://${ALLOWED_DOMAIN} || true" "$TARGET_USER")"

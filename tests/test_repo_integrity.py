@@ -7,12 +7,52 @@ import json
 import os
 from pathlib import Path
 import py_compile
+import shutil
 import subprocess
-import sys
 import unittest
 import xml.etree.ElementTree as ET
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _find_working_bash() -> str | None:
+    candidates: list[str] = []
+    if os.name == "nt":
+        git_exe = shutil.which("git")
+        if git_exe:
+            git_root = Path(git_exe).resolve().parent.parent
+            candidates.extend(
+                [
+                    str(git_root / "bin" / "bash.exe"),
+                    str(git_root / "usr" / "bin" / "bash.exe"),
+                ]
+            )
+        candidates.extend(
+            [
+                r"C:\Program Files\Git\bin\bash.exe",
+                r"C:\Program Files\Git\usr\bin\bash.exe",
+            ]
+        )
+    which_bash = shutil.which("bash")
+    if which_bash:
+        candidates.append(which_bash)
+
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen or not Path(cand).exists():
+            continue
+        seen.add(cand)
+        proc = subprocess.run(
+            [cand, "-c", "true"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode == 0:
+            return cand
+    return None
 
 
 class TestRepoIntegrity(unittest.TestCase):
@@ -23,6 +63,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "README.md",
             "ARCHIVO_MAESTRO.md",
             "docs/MANUAL_USUARIO.md",
+            "panel-whitelist/whitelist_presets.py",
             "panel-whitelist/whitelist_core.py",
             "panel-whitelist/whitelist_manager.py",
             "panel-whitelist/whitelist-manager.desktop",
@@ -42,9 +83,19 @@ class TestRepoIntegrity(unittest.TestCase):
     def test_shell_scripts_syntax_strict_mode_and_executable(self) -> None:
         shell_files = sorted(REPO_ROOT.rglob("*.sh"))
         self.assertGreaterEqual(len(shell_files), 10)
+        bash_bin = _find_working_bash()
+        self.assertIsNotNone(bash_bin, "No se encontró un ejecutable bash funcional para correr `bash -n`.")
+
         for sh in shell_files:
             with self.subTest(script=str(sh.relative_to(REPO_ROOT))):
-                proc = subprocess.run(["bash", "-n", str(sh)], capture_output=True, text=True, check=False)
+                proc = subprocess.run(
+                    [bash_bin, "-n", str(sh)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                )
                 self.assertEqual(proc.returncode, 0, msg=f"bash -n falló en {sh}: {proc.stderr}")
 
                 text = sh.read_text(encoding="utf-8")
@@ -93,8 +144,30 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("127.0.0.1:3128", squid_text)
         self.assertIn("http_access deny all", squid_text)
         self.assertIn("cache deny all", squid_text)
-        self.assertIn("/etc/whitelist/domains.txt", squid_text)
         self.assertNotIn("dns_v4_first", squid_text)
+
+        for expected in (
+            "/etc/whitelist/blocked_domains.txt",
+            "/etc/whitelist/blocked_regex.txt",
+            "/etc/whitelist/domains.txt",
+            "/etc/whitelist/domains_regex.txt",
+            "acl blocklist dstdomain",
+            "acl blocklist_regex dstdom_regex -i",
+            "acl whitelist dstdomain",
+            "acl whitelist_regex dstdom_regex -i",
+        ):
+            self.assertIn(expected, squid_text)
+
+        deny_block_pos = squid_text.index("http_access deny localnet blocklist")
+        deny_block_rx_pos = squid_text.index("http_access deny localnet blocklist_regex")
+        allow_wl_pos = squid_text.index("http_access allow localnet whitelist")
+        allow_wl_rx_pos = squid_text.index("http_access allow localnet whitelist_regex")
+        deny_all_pos = squid_text.index("http_access deny all")
+
+        self.assertLess(deny_block_pos, allow_wl_pos)
+        self.assertLess(deny_block_rx_pos, allow_wl_pos)
+        self.assertLess(allow_wl_pos, deny_all_pos)
+        self.assertLess(allow_wl_rx_pos, deny_all_pos)
 
     def test_nftables_config_invariants(self) -> None:
         nft_text = (REPO_ROOT / "config/nftables.conf").read_text(encoding="utf-8")

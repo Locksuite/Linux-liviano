@@ -29,14 +29,16 @@ resolve_system_uids() {
 
 configure_squid() {
     mkdir -p /etc/whitelist
-    if [[ ! -f /etc/whitelist/domains.txt ]]; then
-        install_file "${REPO_ROOT}/config/whitelist-initial.txt" /etc/whitelist/domains.txt 0640 root:proxy
-        log_ok "Lista blanca inicial creada en /etc/whitelist/domains.txt"
+    if [[ -f /etc/whitelist/config.json ]]; then
+        log_info "Configuración existente preservada en /etc/whitelist/config.json; sincronizando ACLs..."
     else
-        chown root:proxy /etc/whitelist/domains.txt
-        chmod 0640 /etc/whitelist/domains.txt
-        log_info "Lista blanca existente preservada en /etc/whitelist/domains.txt"
+        log_info "Generando configuración inicial LockSuite en /etc/whitelist/config.json..."
     fi
+    python3 "${REPO_ROOT}/panel-whitelist/whitelist_core.py" --sync-files \
+        --config /etc/whitelist/config.json \
+        --whitelist-dir /etc/whitelist \
+        --legacy-domains /etc/whitelist/domains.txt
+    log_ok "Archivos ACL de Squid sincronizados en /etc/whitelist/"
 
     # Plantillas de error amigables en español
     mkdir -p /etc/squid/errors-es

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Gestor gráfico de Lista Blanca (Tkinter + pkexec) para Linux-liviano."""
+"""Gestor gráfico de Lista Blanca estilo LockSuite Windows (Tkinter + pkexec, 0 MB en reposo)."""
 
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -15,177 +18,922 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from whitelist_core import (  # noqa: E402
-    DEFAULT_ACCESS_LOG_PATH,
     DEFAULT_AUDIT_LOG_PATH,
+    DEFAULT_ACCESS_LOG_PATH,
+    DEFAULT_CONFIG_PATH,
     DEFAULT_DOMAINS_PATH,
     DEFAULT_SQUID_BIN,
     DEFAULT_SQUID_CONF_PATH,
-    PRESETS,
+    DEFAULT_WHITELIST_DIR,
+    WhitelistConfig,
     WhitelistError,
-    apply_whitelist_atomically,
-    deduplicate_and_prune,
-    normalize_domain,
+    add_domain_to_pack,
+    apply_config_atomically,
+    compile_squid_files,
+    custom_pack_names,
+    get_squid_service_status,
+    is_root,
+    load_config,
+    normalize_user_input,
+    open_url_as_desktop_user,
     parse_squid_denied_log,
-    read_whitelist,
-    test_domain_against_list,
+    preset_sync,
+    remove_domain_from_config,
+    reset_factory_presets,
+    test_domain_against_config,
+    toggle_pack,
 )
+from whitelist_presets import (  # noqa: E402
+    CATALOG_BY_ID,
+    CUSTOM_PACK_NAME,
+    ID_KOSHER_BLOCK,
+    SERVICE_PRESETS,
+    covers_kosher_blocked_sites,
+    explain_blocked,
+)
+
+# Paleta fiel a LockSuite Windows (MainWindow.xaml)
+BG_APP = "#F8FAFC"
+BG_SIDEBAR = "#0F172A"
+BG_SIDEBAR_CARD = "#1E293B"
+BG_SIDEBAR_BTN = "#334155"
+BG_NAV_ACTIVE = "#2563EB"
+BG_NAV_HOVER = "#1E293B"
+FG_NAV_IDLE = "#94A3B8"
+FG_WHITE = "#FFFFFF"
+
+BG_CARD = "#FFFFFF"
+BORDER_CARD = "#E2E8F0"
+BG_CARD_ENABLED = "#F0FDF4"
+BORDER_CARD_ENABLED = "#86EFAC"
+BG_CARD_BLOCK = "#FEF2F2"
+BORDER_CARD_BLOCK = "#FECACA"
+
+BG_BADGE_IDLE = "#F1F5F9"
+FG_BADGE_IDLE = "#64748B"
+BG_BADGE_OK = "#DCFCE7"
+FG_BADGE_OK = "#166534"
+
+BG_GREEN = "#10B981"
+BG_HERO_OK = "#059669"
+BG_HERO_ERR = "#DC2626"
+BG_BLUE = "#2563EB"
+BG_SLATE = "#475569"
+BG_BTN_MUTED = "#E2E8F0"
+FG_BTN_MUTED = "#334155"
+FG_OPEN_LINK = "#1D4ED8"
+BORDER_OPEN_LINK = "#BFDBFE"
+
+BG_WARN = "#FEF3C7"
+BORDER_WARN = "#F59E0B"
+FG_WARN = "#92400E"
+BG_ERR = "#FEE2E2"
+BORDER_ERR = "#EF4444"
+FG_ERR = "#991B1B"
+
+FG_TITLE = "#0F172A"
+FG_TEXT = "#334155"
+FG_SLATE = "#475569"
+FG_MUTED = "#64748B"
+FG_SUBTLE = "#94A3B8"
+
+FONT_FAMILY = "Sans"
+MONO_FAMILY = "Monospace"
+
+
+def _make_card(parent: tk.Widget, bg: str = BG_CARD, border: str = BORDER_CARD, padx: int = 14, pady: int = 14) -> tuple[tk.Frame, tk.Frame]:
+    outer = tk.Frame(parent, bg=bg, highlightbackground=border, highlightcolor=border, highlightthickness=1, bd=0)
+    inner = tk.Frame(outer, bg=bg, padx=padx, pady=pady)
+    inner.pack(fill=tk.BOTH, expand=True)
+    return outer, inner
+
+
+class _ScrollableView(tk.Frame):
+    """Contenedor desplazable liviano compatible con rueda en X11 y Windows."""
+
+    def __init__(self, parent: tk.Widget, bg: str = BG_APP) -> None:
+        super().__init__(parent, bg=bg)
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
+        self.inner = tk.Frame(self.canvas, bg=bg)
+
+        self._window_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+        self.inner.bind("<Configure>", self._on_inner_configure)
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        top = self.winfo_toplevel()
+        top.bind("<MouseWheel>", self._on_mousewheel, add="+")
+        top.bind("<Button-4>", self._on_mousewheel, add="+")
+        top.bind("<Button-5>", self._on_mousewheel, add="+")
+
+    def _on_inner_configure(self, _event: tk.Event) -> None:
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _on_canvas_configure(self, event: tk.Event) -> None:
+        self.canvas.itemconfigure(self._window_id, width=event.width)
+
+    def _on_mousewheel(self, event: tk.Event) -> None:
+        if not self.winfo_ismapped():
+            return
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        if widget is None or not (widget == self or str(widget).startswith(str(self) + ".")):
+            return
+        if getattr(event, "num", None) == 4:
+            self.canvas.yview_scroll(-3, "units")
+        elif getattr(event, "num", None) == 5:
+            self.canvas.yview_scroll(3, "units")
+        elif getattr(event, "delta", 0):
+            step = -1 if event.delta > 0 else 1
+            self.canvas.yview_scroll(step * 3, "units")
+
+
+class _AddDomainDialog(tk.Toplevel):
+    """Diálogo modal estilo AddDomainDialog.xaml de LockSuite Windows."""
+
+    def __init__(self, parent: tk.Misc, pack_names: list[str], initial_domain: str = "") -> None:
+        super().__init__(parent)
+        self.title("Agregar Dominio a Lista Blanca — LockSuite")
+        self.geometry("470x320")
+        self.resizable(False, False)
+        self.configure(bg="#F3F3F3")
+        self.transient(parent)
+        self.grab_set()
+
+        self.result: tuple[str, str] | None = None
+
+        body = tk.Frame(self, bg="#F3F3F3", padx=20, pady=18)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(
+            body,
+            text="Agregar Dominio a la Lista Blanca",
+            bg="#F3F3F3",
+            fg="#111827",
+            font=(FONT_FAMILY, 13, "bold"),
+            anchor="w",
+        ).pack(fill=tk.X)
+
+        tk.Label(
+            body,
+            text="Escribí un dominio, URL o patrón (ej. ejemplo.com, *.ejemplo.com, =www.ejemplo.com)",
+            bg="#F3F3F3",
+            fg="#6B7280",
+            font=(FONT_FAMILY, 9),
+            wraplength=425,
+            justify=tk.LEFT,
+            anchor="w",
+        ).pack(fill=tk.X, pady=(4, 12))
+
+        tk.Label(body, text="Dominio o URL:", bg="#F3F3F3", fg="#111827", font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(0, 4)
+        )
+        self.domain_var = tk.StringVar(value=initial_domain)
+        self.entry = ttk.Entry(body, textvariable=self.domain_var, font=(FONT_FAMILY, 10))
+        self.entry.pack(fill=tk.X, ipady=3, pady=(0, 8))
+        self.entry.bind("<Return>", lambda _e: self._on_ok())
+
+        self.exact_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            body,
+            text="Solo host exacto (=dominio.com, sin subdominios)",
+            variable=self.exact_var,
+        ).pack(anchor="w", pady=(0, 10))
+
+        tk.Label(
+            body, text="Paquete de destino:", bg="#F3F3F3", fg="#111827", font=(FONT_FAMILY, 9, "bold"), anchor="w"
+        ).pack(fill=tk.X, pady=(0, 4))
+        self.pack_var = tk.StringVar(value=pack_names[0] if pack_names else CUSTOM_PACK_NAME)
+        self.pack_combo = ttk.Combobox(body, textvariable=self.pack_var, values=pack_names, font=(FONT_FAMILY, 10))
+        self.pack_combo.pack(fill=tk.X, ipady=2)
+
+        btns = tk.Frame(body, bg="#F3F3F3")
+        btns.pack(fill=tk.X, pady=(18, 0))
+        tk.Button(
+            btns,
+            text="Agregar",
+            bg=BG_GREEN,
+            fg=FG_WHITE,
+            activebackground="#059669",
+            activeforeground=FG_WHITE,
+            font=(FONT_FAMILY, 9, "bold"),
+            bd=0,
+            padx=18,
+            pady=6,
+            cursor="hand2",
+            command=self._on_ok,
+        ).pack(side=tk.RIGHT)
+        tk.Button(
+            btns,
+            text="Cancelar",
+            bg="#E5E7EB",
+            fg="#1F2937",
+            font=(FONT_FAMILY, 9),
+            bd=0,
+            padx=16,
+            pady=6,
+            cursor="hand2",
+            command=self.destroy,
+        ).pack(side=tk.RIGHT, padx=(0, 8))
+
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.entry.focus_set()
+
+    def _on_ok(self) -> None:
+        raw = self.domain_var.get()
+        try:
+            pattern = normalize_user_input(raw, exact=self.exact_var.get())
+        except ValueError as exc:
+            messagebox.showwarning("Dominio inválido", str(exc), parent=self)
+            return
+
+        if covers_kosher_blocked_sites(pattern):
+            proceed = messagebox.askyesno(
+                "Dominio muy amplio",
+                f"«{pattern}» abarca el buscador de Google y/o Gemini.\n\n"
+                "Esas partes seguirán bloqueadas por el «Bloqueo fijo» mientras esté activo, "
+                "pero habilitaría muchos otros servicios de Google (Play, Noticias, Mapas, etc.).\n\n"
+                "Para Gmail, Chat, Drive o Fotos conviene usar sus botones de un clic. ¿Agregar igual?",
+                parent=self,
+                icon=messagebox.WARNING,
+            )
+            if not proceed:
+                return
+
+        pack_name = self.pack_var.get().strip() or CUSTOM_PACK_NAME
+        self.result = (pattern, pack_name)
+        self.destroy()
 
 
 class WhitelistManagerApp:
+    """Interfaz gráfica principal estilo LockSuite Windows."""
+
     def __init__(
         self,
         root: tk.Tk,
-        domains_path: Path,
-        squid_conf_path: Path,
-        access_log_path: Path,
-        audit_log_path: Path,
-        squid_bin: str,
+        config_path: Path = DEFAULT_CONFIG_PATH,
+        whitelist_dir: Path | None = None,
+        squid_conf_path: Path = DEFAULT_SQUID_CONF_PATH,
+        access_log_path: Path = DEFAULT_ACCESS_LOG_PATH,
+        audit_log_path: Path = DEFAULT_AUDIT_LOG_PATH,
+        squid_bin: str = DEFAULT_SQUID_BIN,
         demo_mode: bool = False,
+        legacy_domains_path: Path | None = DEFAULT_DOMAINS_PATH,
     ) -> None:
         self.root = root
-        self.domains_path = domains_path
-        self.squid_conf_path = squid_conf_path
-        self.access_log_path = access_log_path
-        self.audit_log_path = audit_log_path
+        self.config_path = Path(config_path)
+        self.whitelist_dir = Path(whitelist_dir) if whitelist_dir is not None else self.config_path.parent
+        self.squid_conf_path = Path(squid_conf_path)
+        self.access_log_path = Path(access_log_path)
+        self.audit_log_path = Path(audit_log_path)
         self.squid_bin = squid_bin
         self.demo_mode = demo_mode
+        self.legacy_domains_path = Path(legacy_domains_path) if legacy_domains_path is not None else None
 
-        self.entries: list[str] = []
-        self.dirty = False
+        self.config: WhitelistConfig = WhitelistConfig()
+        self.current_view = "Estado"
+        self.expanded_packs: set[str] = set()
+        self.cleared_before_ts: float = 0.0
+        self.denied_entries_cache = []
 
-        self.root.title("Gestor de Lista Blanca — Internet Seguro")
-        self.root.geometry("760x540")
-        self.root.minsize(680, 460)
+        self.nav_buttons: dict[str, tk.Button] = {}
+        self.views: dict[str, tk.Widget] = {}
 
-        self._build_ui()
-        self.reload_from_disk()
-        self.refresh_denied_logs()
+        self.root.title("LockSuite Linux — Filtro por Lista Blanca")
+        self.root.geometry("1040x680")
+        self.root.minsize(860, 560)
+        self.root.configure(bg=BG_APP)
 
-    def _build_ui(self) -> None:
+        self._setup_ttk_style()
+        self._build_shell()
+        self.refresh_all(initial=True)
+
+    def _setup_ttk_style(self) -> None:
         style = ttk.Style(self.root)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
 
-        top = ttk.Frame(self.root, padding=(12, 10, 12, 6))
-        top.pack(fill=tk.X)
+    def _build_shell(self) -> None:
+        container = tk.Frame(self.root, bg=BG_APP)
+        container.pack(fill=tk.BOTH, expand=True)
 
-        title_lbl = ttk.Label(
-            top,
-            text="Control de Acceso a Internet (Lista Blanca Squid)",
-            font=("Sans", 12, "bold"),
+        # Barra lateral izquierda (230px, fondo #0F172A)
+        sidebar = tk.Frame(container, bg=BG_SIDEBAR, width=230)
+        sidebar.pack(side=tk.LEFT, fill=tk.Y)
+        sidebar.pack_propagate(False)
+
+        brand = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=20, pady=22)
+        brand.pack(fill=tk.X)
+        title_row = tk.Frame(brand, bg=BG_SIDEBAR)
+        title_row.pack(fill=tk.X)
+        tk.Label(title_row, text="🛡️", bg=BG_SIDEBAR, fg=FG_WHITE, font=(FONT_FAMILY, 18)).pack(side=tk.LEFT, padx=(0, 8))
+        tk.Label(title_row, text="LockSuite", bg=BG_SIDEBAR, fg=FG_WHITE, font=(FONT_FAMILY, 16, "bold")).pack(side=tk.LEFT)
+        tk.Label(brand, text="Filtro Local Kosher · Linux", bg=BG_SIDEBAR, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 9), anchor="w").pack(
+            fill=tk.X, padx=(34, 0), pady=(2, 0)
         )
-        title_lbl.pack(side=tk.LEFT)
 
-        self.badge_var = tk.StringVar(value="0 dominios")
-        ttk.Label(top, textvariable=self.badge_var, font=("Sans", 10, "bold")).pack(side=tk.RIGHT)
+        nav_frame = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=10)
+        nav_frame.pack(fill=tk.X, expand=False)
 
-        if self.demo_mode:
-            warn = ttk.Label(
-                self.root,
-                text="Modo solo lectura (ejecutado sin root/--demo): los cambios no se aplicarán al sistema.",
-                foreground="#991b1b",
-                padding=(12, 0, 12, 4),
+        nav_items = [
+            ("Estado", "🛡️  Estado"),
+            ("ListaBlanca", "📋  Lista Blanca"),
+            ("Recientes", "🔍  Bloqueados Recientes"),
+            ("Configuracion", "⚙️  Configuración"),
+            ("Ayuda", "❓  Ayuda / FAQ"),
+        ]
+        for key, label in nav_items:
+            btn = tk.Button(
+                nav_frame,
+                text=label,
+                anchor="w",
+                padx=14,
+                pady=9,
+                bd=0,
+                relief=tk.FLAT,
+                font=(FONT_FAMILY, 10, "bold" if key == "Estado" else "normal"),
+                bg=BG_NAV_ACTIVE if key == "Estado" else BG_SIDEBAR,
+                fg=FG_WHITE if key == "Estado" else FG_NAV_IDLE,
+                activebackground=BG_NAV_HOVER,
+                activeforeground=FG_WHITE,
+                cursor="hand2",
+                command=lambda k=key: self.switch_view(k),
             )
-            warn.pack(fill=tk.X)
+            btn.pack(fill=tk.X, pady=2)
+            btn.bind("<Enter>", lambda _e, k=key: self._on_nav_hover(k, True))
+            btn.bind("<Leave>", lambda _e, k=key: self._on_nav_hover(k, False))
+            self.nav_buttons[key] = btn
 
-        self.notebook = ttk.Notebook(self.root, padding=(10, 4, 10, 4))
-        self.notebook.pack(fill=tk.BOTH, expand=True)
+        # Footer / Control Administrativo
+        footer = tk.Frame(sidebar, bg=BG_SIDEBAR_CARD, padx=12, pady=12)
+        footer.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=16)
 
-        self.tab_allowed = ttk.Frame(self.notebook, padding=10)
-        self.tab_denied = ttk.Frame(self.notebook, padding=10)
-        self.tab_tools = ttk.Frame(self.notebook, padding=10)
+        tk.Label(footer, text="Control Administrativo", bg=BG_SIDEBAR_CARD, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 8), anchor="w").pack(
+            fill=tk.X
+        )
+        auth_ok = (not self.demo_mode) and is_root()
+        auth_text = "✓ Sesión Root (pkexec)" if auth_ok else "🔒 Modo Demo (solo lectura)"
+        auth_fg = "#4ADE80" if auth_ok else "#FBBF24"
+        tk.Label(footer, text=auth_text, bg=BG_SIDEBAR_CARD, fg=auth_fg, font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(2, 8)
+        )
+        tk.Button(
+            footer,
+            text="Recargar Squid" if auth_ok else "Ver registro",
+            bg=BG_SIDEBAR_BTN,
+            fg=FG_WHITE,
+            activebackground="#475569",
+            activeforeground=FG_WHITE,
+            bd=0,
+            pady=5,
+            font=(FONT_FAMILY, 9),
+            cursor="hand2",
+            command=self.reload_squid_now if auth_ok else self.show_audit_log,
+        ).pack(fill=tk.X)
 
-        self.notebook.add(self.tab_allowed, text="1. Dominios permitidos")
-        self.notebook.add(self.tab_denied, text="2. Bloqueados recientemente")
-        self.notebook.add(self.tab_tools, text="3. Perfiles, Pruebas y Respaldo")
+        # Área derecha (barra superior + contenedor de vistas)
+        right = tk.Frame(container, bg=BG_APP)
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._build_allowed_tab()
-        self._build_denied_tab()
-        self._build_tools_tab()
-
-        bottom = ttk.Frame(self.root, padding=(12, 6, 12, 10))
-        bottom.pack(fill=tk.X)
+        topbar = tk.Frame(right, bg=BG_CARD, highlightbackground=BORDER_CARD, highlightthickness=1, bd=0)
+        topbar.pack(fill=tk.X)
+        topbar_inner = tk.Frame(topbar, bg=BG_CARD, padx=22, pady=11)
+        topbar_inner.pack(fill=tk.X)
 
         self.status_var = tk.StringVar(value="Listo.")
-        ttk.Label(bottom, textvariable=self.status_var).pack(side=tk.LEFT)
+        tk.Label(
+            topbar_inner,
+            textvariable=self.status_var,
+            bg=BG_CARD,
+            fg=FG_TEXT,
+            font=(FONT_FAMILY, 10),
+            anchor="w",
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        self.btn_apply = ttk.Button(
-            bottom,
-            text="Guardar y aplicar cambios",
-            command=self.apply_changes,
-        )
-        self.btn_apply.pack(side=tk.RIGHT)
-
-        ttk.Button(
-            bottom,
-            text="Recargar desde disco",
-            command=self.reload_from_disk,
-        ).pack(side=tk.RIGHT, padx=(0, 8))
-
-        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-
-    def _build_allowed_tab(self) -> None:
-        add_frame = ttk.LabelFrame(self.tab_allowed, text="Agregar dominio o URL", padding=8)
-        add_frame.pack(fill=tk.X, pady=(0, 8))
-
-        row1 = ttk.Frame(add_frame)
-        row1.pack(fill=tk.X)
-
-        self.domain_var = tk.StringVar()
-        entry = ttk.Entry(row1, textvariable=self.domain_var)
-        entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
-        entry.bind("<Return>", lambda _e: self.add_domain_from_entry())
-
-        ttk.Button(row1, text="Agregar", command=self.add_domain_from_entry).pack(side=tk.LEFT)
-
-        self.subdomains_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            add_frame,
-            text="Incluir subdominios (.dominio.com — recomendado para que carguen imágenes y CDN)",
-            variable=self.subdomains_var,
-        ).pack(anchor=tk.W, pady=(6, 0))
-
-        search_frame = ttk.Frame(self.tab_allowed)
-        search_frame.pack(fill=tk.X, pady=(0, 6))
-        ttk.Label(search_frame, text="Buscar:").pack(side=tk.LEFT, padx=(0, 6))
-        self.search_var = tk.StringVar()
-        self.search_var.trace_add("write", lambda *_a: self._render_allowed_list())
-        ttk.Entry(search_frame, textvariable=self.search_var).pack(
-            side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8)
-        )
-        ttk.Button(
-            search_frame,
-            text="Eliminar seleccionados",
-            command=self.remove_selected_domains,
+        tk.Button(
+            topbar_inner,
+            text="🔄 Actualizar",
+            bg="#F1F5F9",
+            fg=FG_TEXT,
+            activebackground="#E2E8F0",
+            highlightbackground="#CBD5E1",
+            highlightthickness=1,
+            bd=0,
+            padx=12,
+            pady=4,
+            font=(FONT_FAMILY, 9),
+            cursor="hand2",
+            command=self.refresh_all,
         ).pack(side=tk.RIGHT)
 
-        list_frame = ttk.Frame(self.tab_allowed)
-        list_frame.pack(fill=tk.BOTH, expand=True)
+        self.view_host = tk.Frame(right, bg=BG_APP, padx=22, pady=18)
+        self.view_host.pack(fill=tk.BOTH, expand=True)
 
-        self.allowed_listbox = tk.Listbox(
-            list_frame,
-            selectmode=tk.EXTENDED,
-            font=("Monospace", 10),
+        self._build_estado_view()
+        self._build_lista_blanca_view()
+        self._build_recientes_view()
+        self._build_config_view()
+        self._build_ayuda_view()
+
+        self.switch_view("Estado")
+
+    def _on_nav_hover(self, key: str, entering: bool) -> None:
+        if key == self.current_view:
+            return
+        btn = self.nav_buttons[key]
+        if entering:
+            btn.configure(bg=BG_NAV_HOVER, fg=FG_WHITE)
+        else:
+            btn.configure(bg=BG_SIDEBAR, fg=FG_NAV_IDLE)
+
+    def switch_view(self, key: str) -> None:
+        self.current_view = key
+        for name, widget in self.views.items():
+            if name == key:
+                widget.pack(fill=tk.BOTH, expand=True)
+            else:
+                widget.pack_forget()
+
+        for name, btn in self.nav_buttons.items():
+            if name == key:
+                btn.configure(bg=BG_NAV_ACTIVE, fg=FG_WHITE, font=(FONT_FAMILY, 10, "bold"))
+            else:
+                btn.configure(bg=BG_SIDEBAR, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 10, "normal"))
+
+    # ------------------------------------------------------------------
+    # 1. VISTA ESTADO
+    # ------------------------------------------------------------------
+    def _build_estado_view(self) -> None:
+        sv = _ScrollableView(self.view_host)
+        self.views["Estado"] = sv
+        self.estado_body = sv.inner
+
+    def _render_estado_view(self) -> None:
+        for child in self.estado_body.winfo_children():
+            child.destroy()
+
+        squid_state = "demo" if self.demo_mode else get_squid_service_status()
+        active_services = sum(
+            1
+            for p in self.config.packs
+            if p.id and p.id in CATALOG_BY_ID and CATALOG_BY_ID[p.id].is_service and p.enabled
         )
-        sb = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.allowed_listbox.yview)
-        self.allowed_listbox.configure(yscrollcommand=sb.set)
-        self.allowed_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        total_services = len(SERVICE_PRESETS)
+        active_rules = len(self.config.active_patterns())
+        block_rules = len(self.config.active_block_patterns())
+        kosher_pack = next((p for p in self.config.packs if p.id == ID_KOSHER_BLOCK), None)
+        kosher_on = bool(kosher_pack and kosher_pack.enabled)
+        recent_count = len(self.denied_entries_cache)
 
-    def _build_denied_tab(self) -> None:
-        bar = ttk.Frame(self.tab_denied)
-        bar.pack(fill=tk.X, pady=(0, 8))
+        if self.demo_mode:
+            b, inner = _make_card(self.estado_body, bg=BG_WARN, border=BORDER_WARN, padx=14, pady=10)
+            b.pack(fill=tk.X, pady=(0, 12))
+            tk.Label(
+                inner,
+                text="⚠  Modo Demo / solo lectura: estás probando la interfaz sin permisos root. "
+                "Los clics actualizan la vista en memoria sin modificar /etc/whitelist ni recargar Squid.",
+                bg=BG_WARN,
+                fg=FG_WARN,
+                font=(FONT_FAMILY, 9),
+                wraplength=700,
+                justify=tk.LEFT,
+                anchor="w",
+            ).pack(fill=tk.X)
+        elif squid_state not in ("active", "unknown"):
+            b, inner = _make_card(self.estado_body, bg=BG_ERR, border=BORDER_ERR, padx=14, pady=10)
+            b.pack(fill=tk.X, pady=(0, 12))
+            tk.Label(
+                inner,
+                text="⛔  El servicio Squid no está activo. La navegación web bloqueada por proxy no responderá hasta iniciarlo.",
+                bg=BG_ERR,
+                fg=FG_ERR,
+                font=(FONT_FAMILY, 9),
+                wraplength=700,
+                justify=tk.LEFT,
+                anchor="w",
+            ).pack(fill=tk.X)
 
-        ttk.Label(bar, text="Filtrar:").pack(side=tk.LEFT, padx=(0, 6))
+        hero_ok = self.demo_mode or squid_state in ("active", "unknown")
+        hero_bg = BG_HERO_OK if hero_ok else BG_HERO_ERR
+        hero = tk.Frame(self.estado_body, bg=hero_bg, padx=20, pady=18)
+        hero.pack(fill=tk.X, pady=(0, 16))
+        hero_left = tk.Frame(hero, bg=hero_bg)
+        hero_left.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        hero_title = (
+            "Protección por Lista Blanca Activa"
+            if squid_state == "active"
+            else ("Vista previa de Lista Blanca (Modo Demo)" if self.demo_mode else "Servicio Squid Detenido")
+        )
+        hero_sub = (
+            "Todo el tráfico web pasa por Squid (127.0.0.1:3128) y nftables bloquea cualquier evasión directa."
+            if hero_ok
+            else "Revisá el estado del servicio Squid en Configuración o ejecutá systemctl restart squid."
+        )
+        tk.Label(hero_left, text=hero_title, bg=hero_bg, fg=FG_WHITE, font=(FONT_FAMILY, 14, "bold"), anchor="w").pack(
+            fill=tk.X
+        )
+        tk.Label(
+            hero_left,
+            text=hero_sub,
+            bg=hero_bg,
+            fg="#F1F5F9",
+            font=(FONT_FAMILY, 10),
+            wraplength=600,
+            justify=tk.LEFT,
+            anchor="w",
+        ).pack(fill=tk.X, pady=(4, 0))
+        tk.Label(hero, text="🔒", bg=hero_bg, fg=FG_WHITE, font=(FONT_FAMILY, 28)).pack(side=tk.RIGHT, padx=(12, 0))
+
+        # 3 Tarjetas de estadísticas
+        stats_row = tk.Frame(self.estado_body, bg=BG_APP)
+        stats_row.pack(fill=tk.X, pady=(0, 16))
+        for col in range(3):
+            stats_row.columnconfigure(col, weight=1, uniform="stats")
+
+        stats = [
+            ("Servicios Activos", f"{active_services} / {total_services}", FG_TITLE, "Páginas habilitadas con 1 clic"),
+            ("Reglas en Lista Blanca", str(active_rules), BG_BLUE, "Patrones activos compilados a Squid"),
+            ("Bloqueo Fijo / Recientes", f"{block_rules} / {recent_count}", BG_GREEN, "Reglas bloqueadas / intentos recientes"),
+        ]
+        for idx, (lbl, val, color, hint) in enumerate(stats):
+            card, inner = _make_card(stats_row, padx=16, pady=14)
+            padx_tuple = (0, 8) if idx == 0 else ((8, 0) if idx == 2 else (4, 4))
+            card.grid(row=0, column=idx, sticky="nsew", padx=padx_tuple)
+            tk.Label(inner, text=lbl, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9), anchor="w").pack(fill=tk.X)
+            tk.Label(inner, text=val, bg=BG_CARD, fg=color, font=(FONT_FAMILY, 18, "bold"), anchor="w").pack(
+                fill=tk.X, pady=(4, 2)
+            )
+            tk.Label(inner, text=hint, bg=BG_CARD, fg=FG_SUBTLE, font=(FONT_FAMILY, 8), anchor="w").pack(fill=tk.X)
+
+        # Detalles del sistema
+        details_card, details_inner = _make_card(self.estado_body, padx=16, pady=16)
+        details_card.pack(fill=tk.X)
+        tk.Label(
+            details_inner,
+            text="Detalles del Sistema de Filtrado",
+            bg=BG_CARD,
+            fg=FG_TITLE,
+            font=(FONT_FAMILY, 11, "bold"),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(0, 10))
+
+        rows = [
+            ("Proxy Local Squid:", "127.0.0.1:3128 (bloqueado por políticas de Firefox ESR)"),
+            ("Estado del Servicio Squid:", "Activo y filtrando" if squid_state == "active" else ("Modo Demo (Windows/usuario)" if self.demo_mode else squid_state)),
+            ("Cortafuegos (nftables):", "Default-Deny salida externa · Red local LAN libre (impresoras/SSH/Quick Share)"),
+            ("Bloqueo Fijo Kosher:", "Activo (buscador Google, Gemini, *.translate.goog, Mercado Play)" if kosher_on else "DESACTIVADO"),
+            ("Configuración Maestra:", str(self.config_path)),
+            ("Archivos ACL Squid:", f"{self.whitelist_dir}/{{domains,domains_regex,blocked_domains,blocked_regex}}.txt"),
+        ]
+        for key_txt, val_txt in rows:
+            row = tk.Frame(details_inner, bg=BG_CARD)
+            row.pack(fill=tk.X, pady=3)
+            tk.Label(row, text=key_txt, width=24, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9), anchor="w").pack(
+                side=tk.LEFT
+            )
+            tk.Label(row, text=val_txt, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(
+                side=tk.LEFT, fill=tk.X, expand=True
+            )
+
+    # ------------------------------------------------------------------
+    # 2. VISTA LISTA BLANCA
+    # ------------------------------------------------------------------
+    def _build_lista_blanca_view(self) -> None:
+        sv = _ScrollableView(self.view_host)
+        self.views["ListaBlanca"] = sv
+        body = sv.inner
+
+        # Encabezado: Servicios con un clic + Botón + Agregar Dominio
+        hdr = tk.Frame(body, bg=BG_APP)
+        hdr.pack(fill=tk.X, pady=(0, 12))
+        hdr_left = tk.Frame(hdr, bg=BG_APP)
+        hdr_left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 12))
+        tk.Label(hdr_left, text="Servicios con un clic", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 14, "bold"), anchor="w").pack(
+            fill=tk.X
+        )
+        tk.Label(
+            hdr_left,
+            text="Cada botón habilita el servicio completo (inicio de sesión, imágenes, fuentes y adjuntos). "
+            "El buscador de Google y Gemini siguen bloqueados igual.",
+            bg=BG_APP,
+            fg=FG_MUTED,
+            font=(FONT_FAMILY, 9),
+            wraplength=560,
+            justify=tk.LEFT,
+            anchor="w",
+        ).pack(fill=tk.X, pady=(3, 0))
+
+        tk.Button(
+            hdr,
+            text="+ Agregar Dominio",
+            bg=BG_GREEN,
+            fg=FG_WHITE,
+            activebackground="#059669",
+            activeforeground=FG_WHITE,
+            bd=0,
+            padx=14,
+            pady=7,
+            font=(FONT_FAMILY, 9, "bold"),
+            cursor="hand2",
+            command=self.open_add_domain_dialog,
+        ).pack(side=tk.RIGHT, anchor="n")
+
+        # Grilla 3 columnas de tarjetas
+        self.services_grid = tk.Frame(body, bg=BG_APP)
+        self.services_grid.pack(fill=tk.X, pady=(0, 18))
+        for c in range(3):
+            self.services_grid.columnconfigure(c, weight=1, uniform="svc")
+
+        # Sección Paquetes y dominios
+        tk.Label(body, text="Paquetes y dominios", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 13, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(4, 2)
+        )
+        tk.Label(
+            body,
+            text="«ejemplo.com» habilita el sitio y sus subdominios; «=ejemplo.com» solo ese sitio exacto; "
+            "«lh*.ejemplo.com» cualquier nombre que empiece así. Los paquetes de bloqueo (🚫) tienen prioridad sobre todo.",
+            bg=BG_APP,
+            fg=FG_MUTED,
+            font=(FONT_FAMILY, 9),
+            wraplength=730,
+            justify=tk.LEFT,
+            anchor="w",
+        ).pack(fill=tk.X, pady=(0, 10))
+
+        search_card, search_inner = _make_card(body, padx=10, pady=6)
+        search_card.pack(fill=tk.X, pady=(0, 12))
+        tk.Label(search_inner, text="🔍", bg=BG_CARD, fg=FG_SUBTLE, font=(FONT_FAMILY, 10)).pack(side=tk.LEFT, padx=(0, 6))
+        self.pack_search_var = tk.StringVar()
+        self.pack_search_var.trace_add("write", lambda *_a: self._render_packs_list())
+        search_entry = tk.Entry(
+            search_inner,
+            textvariable=self.pack_search_var,
+            bg=BG_CARD,
+            fg=FG_TITLE,
+            bd=0,
+            highlightthickness=0,
+            font=(FONT_FAMILY, 10),
+        )
+        search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        self.packs_container = tk.Frame(body, bg=BG_APP)
+        self.packs_container.pack(fill=tk.X)
+
+    def _render_service_cards(self) -> None:
+        for child in self.services_grid.winfo_children():
+            child.destroy()
+
+        packs_by_id = {p.id: p for p in self.config.packs if p.id}
+        for idx, preset in enumerate(SERVICE_PRESETS):
+            pack = packs_by_id.get(preset.id)
+            enabled = bool(pack and pack.enabled)
+
+            bg = BG_CARD_ENABLED if enabled else BG_CARD
+            border = BORDER_CARD_ENABLED if enabled else BORDER_CARD
+            card, inner = _make_card(self.services_grid, bg=bg, border=border, padx=12, pady=12)
+
+            row = idx // 3
+            col = idx % 3
+            pad_r = 0 if col == 2 else 8
+            card.grid(row=row, column=col, sticky="nsew", padx=(0, pad_r), pady=(0, 10))
+
+            # Fila superior: icono, título y badge
+            top = tk.Frame(inner, bg=bg)
+            top.pack(fill=tk.X)
+            tk.Label(top, text=preset.icon, bg=bg, font=(FONT_FAMILY, 13)).pack(side=tk.LEFT, padx=(0, 6))
+            tk.Label(top, text=preset.title or preset.name, bg=bg, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
+                side=tk.LEFT, fill=tk.X, expand=True
+            )
+
+            badge_bg = BG_BADGE_OK if enabled else BG_BADGE_IDLE
+            badge_fg = FG_BADGE_OK if enabled else FG_BADGE_IDLE
+            badge_txt = "✓ Permitido" if enabled else "Bloqueado"
+            tk.Label(top, text=badge_txt, bg=badge_bg, fg=badge_fg, font=(FONT_FAMILY, 8, "bold"), padx=7, pady=2).pack(
+                side=tk.RIGHT
+            )
+
+            # Descripción y aviso
+            tk.Label(
+                inner,
+                text=preset.description,
+                bg=bg,
+                fg=FG_TEXT,
+                font=(FONT_FAMILY, 8),
+                wraplength=210,
+                justify=tk.LEFT,
+                anchor="w",
+            ).pack(fill=tk.X, pady=(6, 0))
+
+            if preset.notice:
+                tk.Label(
+                    inner,
+                    text=preset.notice,
+                    bg=bg,
+                    fg=FG_WARN,
+                    font=(FONT_FAMILY, 8),
+                    wraplength=210,
+                    justify=tk.LEFT,
+                    anchor="w",
+                ).pack(fill=tk.X, pady=(5, 0))
+
+            # Espaciador flexible para alinear botones abajo
+            tk.Frame(inner, bg=bg).pack(fill=tk.BOTH, expand=True)
+
+            actions = tk.Frame(inner, bg=bg)
+            actions.pack(fill=tk.X, pady=(10, 0))
+
+            toggle_txt = f"Bloquear {preset.title}" if enabled else f"Permitir {preset.title}"
+            toggle_bg = BG_BTN_MUTED if enabled else BG_GREEN
+            toggle_fg = FG_BTN_MUTED if enabled else FG_WHITE
+            tk.Button(
+                actions,
+                text=toggle_txt,
+                bg=toggle_bg,
+                fg=toggle_fg,
+                bd=0,
+                padx=10,
+                pady=5,
+                font=(FONT_FAMILY, 8, "bold"),
+                cursor="hand2",
+                command=lambda pid=preset.id: self._on_toggle_pack(pid),
+            ).pack(side=tk.LEFT)
+
+            if enabled and preset.open_url:
+                tk.Button(
+                    actions,
+                    text="Abrir ↗",
+                    bg=BG_CARD,
+                    fg=FG_OPEN_LINK,
+                    highlightbackground=BORDER_OPEN_LINK,
+                    highlightthickness=1,
+                    bd=0,
+                    padx=8,
+                    pady=4,
+                    font=(FONT_FAMILY, 8, "bold"),
+                    cursor="hand2",
+                    command=lambda u=preset.open_url: self._on_open_url(u),
+                ).pack(side=tk.LEFT, padx=(6, 0))
+
+    def _render_packs_list(self) -> None:
+        for child in self.packs_container.winfo_children():
+            child.destroy()
+
+        query = self.pack_search_var.get().strip().lower()
+        for pack in self.config.packs:
+            if query:
+                name_hit = query in pack.name.lower()
+                dom_hit = any(query in d.lower() for d in pack.domains)
+                if not name_hit and not dom_hit:
+                    continue
+
+            preset = CATALOG_BY_ID.get(pack.id or "")
+            icon = preset.icon if preset else ("🚫" if pack.blocks else "📦")
+            bg = BG_CARD_BLOCK if pack.blocks else BG_CARD
+            border = BORDER_CARD_BLOCK if pack.blocks else BORDER_CARD
+            card, inner = _make_card(self.packs_container, bg=bg, border=border, padx=14, pady=12)
+            card.pack(fill=tk.X, pady=(0, 10))
+
+            header = tk.Frame(inner, bg=bg)
+            header.pack(fill=tk.X)
+
+            left = tk.Frame(header, bg=bg)
+            left.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+            title_line = tk.Frame(left, bg=bg)
+            title_line.pack(fill=tk.X)
+            tk.Label(title_line, text=icon, bg=bg, font=(FONT_FAMILY, 11)).pack(side=tk.LEFT, padx=(0, 6))
+            tk.Label(title_line, text=pack.name, bg=bg, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
+                side=tk.LEFT
+            )
+
+            count = len(pack.domains)
+            if pack.blocks:
+                summary = f"{count} dominio(s) siempre bloqueados"
+            else:
+                summary = f"{count} dominio(s)"
+            tk.Label(left, text=summary, bg=bg, fg=FG_MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(fill=tk.X, pady=(2, 0))
+
+            if pack.blocks:
+                tk.Label(
+                    left,
+                    text="Bloqueo con prioridad: estos sitios quedan bloqueados aunque otro paquete los permita.",
+                    bg=bg,
+                    fg=FG_ERR,
+                    font=(FONT_FAMILY, 8),
+                    anchor="w",
+                ).pack(fill=tk.X, pady=(2, 0))
+
+            chk_var = tk.BooleanVar(value=pack.enabled)
+            pack_key = pack.id or pack.name
+            chk = tk.Checkbutton(
+                header,
+                text="Activo" if pack.blocks else "Habilitado",
+                variable=chk_var,
+                bg=bg,
+                fg=FG_TITLE,
+                activebackground=bg,
+                selectcolor=BG_CARD,
+                font=(FONT_FAMILY, 9),
+                cursor="hand2",
+                command=lambda pk=pack_key, var=chk_var: self._on_pack_checkbox(pk, var.get()),
+            )
+            chk.pack(side=tk.RIGHT)
+
+            # Expander perezoso: solo renderiza filas de dominios si el paquete está expandido
+            is_expanded = pack_key in self.expanded_packs
+            arrow = "▾" if is_expanded else "▸"
+            exp_btn = tk.Button(
+                inner,
+                text=f"{arrow} Ver dominios incluidos ({count})",
+                bg=bg,
+                fg=FG_SLATE,
+                activebackground=bg,
+                bd=0,
+                font=(FONT_FAMILY, 9),
+                anchor="w",
+                cursor="hand2",
+                command=lambda pk=pack_key: self._toggle_pack_expand(pk),
+            )
+            exp_btn.pack(fill=tk.X, pady=(8, 0))
+
+            if is_expanded:
+                dom_list = tk.Frame(inner, bg=bg, padx=12)
+                dom_list.pack(fill=tk.X, pady=(6, 0))
+                if not pack.domains:
+                    tk.Label(dom_list, text="(Sin dominios)", bg=bg, fg=FG_SUBTLE, font=(FONT_FAMILY, 8)).pack(anchor="w")
+                for dom in pack.domains:
+                    if query and query not in dom.lower() and query not in pack.name.lower():
+                        continue
+                    drow = tk.Frame(dom_list, bg=bg)
+                    drow.pack(fill=tk.X, pady=2)
+                    tk.Label(drow, text=dom, bg=bg, fg="#1E293B", font=(MONO_FAMILY, 9), anchor="w").pack(
+                        side=tk.LEFT, fill=tk.X, expand=True
+                    )
+                    tk.Button(
+                        drow,
+                        text="✕",
+                        bg=BG_ERR,
+                        fg="#EF4444",
+                        bd=0,
+                        width=3,
+                        font=(FONT_FAMILY, 8, "bold"),
+                        cursor="hand2",
+                        command=lambda d=dom, pk=pack_key, b=pack.blocks: self._on_remove_domain(d, pk, b),
+                    ).pack(side=tk.RIGHT)
+
+    def _toggle_pack_expand(self, pack_key: str) -> None:
+        if pack_key in self.expanded_packs:
+            self.expanded_packs.remove(pack_key)
+        else:
+            self.expanded_packs.add(pack_key)
+        self._render_packs_list()
+
+    # ------------------------------------------------------------------
+    # 3. VISTA BLOQUEADOS RECIENTES
+    # ------------------------------------------------------------------
+    def _build_recientes_view(self) -> None:
+        frame = tk.Frame(self.view_host, bg=BG_APP)
+        self.views["Recientes"] = frame
+
+        hdr = tk.Frame(frame, bg=BG_APP)
+        hdr.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(
+            hdr,
+            text="Dominios bloqueados recientemente por Squid:",
+            bg=BG_APP,
+            fg=FG_SLATE,
+            font=(FONT_FAMILY, 10, "bold"),
+            anchor="w",
+        ).pack(side=tk.LEFT)
+
+        tk.Button(
+            hdr,
+            text="Limpiar vista",
+            bg=BG_BTN_MUTED,
+            fg=FG_BTN_MUTED,
+            bd=0,
+            padx=12,
+            pady=5,
+            font=(FONT_FAMILY, 9),
+            cursor="hand2",
+            command=self._clear_recent_view,
+        ).pack(side=tk.RIGHT)
+
+        bar = tk.Frame(frame, bg=BG_APP)
+        bar.pack(fill=tk.X, pady=(0, 12))
+
+        tk.Label(bar, text="Filtrar:", bg=BG_APP, fg=FG_TEXT, font=(FONT_FAMILY, 9)).pack(side=tk.LEFT, padx=(0, 6))
         self.denied_filter_var = tk.StringVar()
         self.denied_filter_var.trace_add("write", lambda *_a: self.refresh_denied_logs())
-        ttk.Entry(bar, textvariable=self.denied_filter_var).pack(
-            side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8)
-        )
+        ttk.Entry(bar, textvariable=self.denied_filter_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 10))
 
-        ttk.Label(bar, text="Ventana:").pack(side=tk.LEFT, padx=(0, 4))
+        tk.Label(bar, text="Ventana:", bg=BG_APP, fg=FG_TEXT, font=(FONT_FAMILY, 9)).pack(side=tk.LEFT, padx=(0, 4))
         self.denied_window_map: dict[str, int | None] = {
             "Todo": None,
             "Últimos 30 seg": 30,
@@ -203,261 +951,569 @@ class WhitelistManagerApp:
         win_combo.pack(side=tk.LEFT, padx=(0, 8))
         win_combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh_denied_logs())
 
-        ttk.Button(bar, text="Actualizar registro", command=self.refresh_denied_logs).pack(
-            side=tk.RIGHT
+        tk.Button(
+            bar,
+            text="Actualizar registro",
+            bg="#F1F5F9",
+            fg=FG_TEXT,
+            highlightbackground="#CBD5E1",
+            highlightthickness=1,
+            bd=0,
+            padx=10,
+            pady=4,
+            font=(FONT_FAMILY, 9),
+            cursor="hand2",
+            command=self.refresh_denied_logs,
+        ).pack(side=tk.RIGHT)
+
+        card, inner = _make_card(frame, padx=0, pady=0)
+        card.pack(fill=tk.BOTH, expand=True)
+        self.denied_scroll = _ScrollableView(inner, bg=BG_CARD)
+        self.denied_scroll.pack(fill=tk.BOTH, expand=True)
+
+    def _clear_recent_view(self) -> None:
+        self.cleared_before_ts = datetime.now().timestamp()
+        self.refresh_denied_logs()
+        self.status_var.set("Vista de bloqueados recientes limpiada. Solo se mostrarán nuevos intentos.")
+
+    def refresh_denied_logs(self) -> None:
+        for child in self.denied_scroll.inner.winfo_children():
+            child.destroy()
+
+        needle = self.denied_filter_var.get().strip().lower()
+        since_sec = self.denied_window_map.get(self.denied_window_var.get())
+        raw_entries = parse_squid_denied_log(self.access_log_path, since_seconds=since_sec)
+
+        entries = [
+            e
+            for e in raw_entries
+            if e.last_timestamp >= self.cleared_before_ts and (not needle or needle in e.domain)
+        ]
+        self.denied_entries_cache = entries
+
+        if not entries:
+            tk.Label(
+                self.denied_scroll.inner,
+                text="No hay intentos bloqueados en la ventana seleccionada.",
+                bg=BG_CARD,
+                fg=FG_MUTED,
+                font=(FONT_FAMILY, 10),
+                pady=30,
+            ).pack(fill=tk.X)
+            return
+
+        # Cabecera de tabla
+        hdr = tk.Frame(self.denied_scroll.inner, bg="#F8FAFC", padx=14, pady=8)
+        hdr.pack(fill=tk.X)
+        tk.Label(hdr, text="Dominio Intentado", bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(
+            side=tk.LEFT, fill=tk.X, expand=True
         )
-
-        cols = ("domain", "count", "method", "last_seen")
-        tree_frame = ttk.Frame(self.tab_denied)
-        tree_frame.pack(fill=tk.BOTH, expand=True)
-
-        self.denied_tree = ttk.Treeview(tree_frame, columns=cols, show="headings", selectmode="extended")
-        self.denied_tree.heading("domain", text="Dominio bloqueado")
-        self.denied_tree.heading("count", text="Intentos")
-        self.denied_tree.heading("method", text="Método")
-        self.denied_tree.heading("last_seen", text="Último intento")
-        self.denied_tree.column("domain", width=310, anchor=tk.W)
-        self.denied_tree.column("count", width=80, anchor=tk.CENTER)
-        self.denied_tree.column("method", width=90, anchor=tk.CENTER)
-        self.denied_tree.column("last_seen", width=160, anchor=tk.CENTER)
-
-        sb = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.denied_tree.yview)
-        self.denied_tree.configure(yscrollcommand=sb.set)
-        self.denied_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        sb.pack(side=tk.RIGHT, fill=tk.Y)
-
-        actions = ttk.Frame(self.tab_denied)
-        actions.pack(fill=tk.X, pady=(8, 0))
-        ttk.Button(
-            actions,
-            text="Permitir (.dominio + subdominios) y aplicar",
-            command=lambda: self.allow_selected_denied(include_subdomains=True),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            actions,
-            text="Permitir solo dominio exacto y aplicar",
-            command=lambda: self.allow_selected_denied(include_subdomains=False),
-        ).pack(side=tk.LEFT)
-
-    def _build_tools_tab(self) -> None:
-        presets_box = ttk.LabelFrame(
-            self.tab_tools,
-            text="Perfiles rápidos (agrega dominio principal + CDNs necesarios)",
-            padding=8,
-        )
-        presets_box.pack(fill=tk.X, pady=(0, 10))
-
-        grid = ttk.Frame(presets_box)
-        grid.pack(fill=tk.X)
-        col = 0
-        row = 0
-        for key, info in PRESETS.items():
-            btn = ttk.Button(
-                grid,
-                text=str(info["label"]),
-                command=lambda k=key: self.add_preset(k),
-            )
-            btn.grid(row=row, column=col, sticky="ew", padx=4, pady=4)
-            col += 1
-            if col >= 3:
-                col = 0
-                row += 1
-        for c in range(3):
-            grid.columnconfigure(c, weight=1)
-
-        test_box = ttk.LabelFrame(
-            self.tab_tools,
-            text="Comprobar si un sitio o URL está permitido",
-            padding=8,
-        )
-        test_box.pack(fill=tk.X, pady=(0, 10))
-
-        test_row = ttk.Frame(test_box)
-        test_row.pack(fill=tk.X)
-        self.test_url_var = tk.StringVar()
-        test_entry = ttk.Entry(test_row, textvariable=self.test_url_var)
-        test_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
-        test_entry.bind("<Return>", lambda _e: self.run_domain_test())
-        ttk.Button(test_row, text="Probar", command=self.run_domain_test).pack(side=tk.LEFT)
-
-        self.test_result_var = tk.StringVar(value="Ingresá una URL o dominio para verificar coincidencia.")
-        ttk.Label(test_box, textvariable=self.test_result_var).pack(anchor=tk.W, pady=(6, 0))
-
-        io_box = ttk.LabelFrame(self.tab_tools, text="Respaldo y auditoría", padding=8)
-        io_box.pack(fill=tk.X)
-
-        ttk.Button(io_box, text="Exportar lista (.txt)", command=self.export_list).pack(
-            side=tk.LEFT, padx=(0, 8)
-        )
-        ttk.Button(io_box, text="Importar lista (.txt)", command=self.import_list).pack(
-            side=tk.LEFT, padx=(0, 8)
-        )
-        ttk.Button(io_box, text="Ver registro de cambios", command=self.show_audit_log).pack(
+        tk.Label(hdr, text="Último intento", width=18, bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold")).pack(
             side=tk.LEFT
         )
+        tk.Label(hdr, text="Intentos", width=9, bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold")).pack(side=tk.LEFT)
+        tk.Label(hdr, text="Acción", width=20, bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold")).pack(side=tk.LEFT)
 
-    def _set_dirty(self, dirty: bool, note: str = "") -> None:
-        self.dirty = dirty
-        if dirty:
-            self.status_var.set(note or "Cambios pendientes: presioná 'Guardar y aplicar cambios'.")
-        else:
-            self.status_var.set(note or "Lista sincronizada con Squid.")
+        for entry in entries[:150]:
+            row = tk.Frame(self.denied_scroll.inner, bg=BG_CARD, padx=14, pady=8)
+            row.pack(fill=tk.X)
+            tk.Frame(self.denied_scroll.inner, bg=BORDER_CARD, height=1).pack(fill=tk.X)
 
-    def _render_allowed_list(self) -> None:
-        query = self.search_var.get().strip().lower()
-        self.allowed_listbox.delete(0, tk.END)
-        for item in self.entries:
-            if not query or query in item:
-                self.allowed_listbox.insert(tk.END, item)
-        self.badge_var.set(f"{len(self.entries)} dominios")
+            left = tk.Frame(row, bg=BG_CARD)
+            left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
+            tk.Label(left, text=entry.domain, bg=BG_CARD, fg=FG_TITLE, font=(MONO_FAMILY, 10, "bold"), anchor="w").pack(
+                fill=tk.X
+            )
 
-    def reload_from_disk(self) -> None:
-        self.entries = read_whitelist(self.domains_path)
-        self._render_allowed_list()
-        self._set_dirty(False, f"Cargados {len(self.entries)} dominios desde {self.domains_path}.")
+            note = explain_blocked(entry.domain)
+            if note:
+                tk.Label(
+                    left,
+                    text=note,
+                    bg=BG_CARD,
+                    fg=FG_WARN,
+                    font=(FONT_FAMILY, 8),
+                    wraplength=360,
+                    justify=tk.LEFT,
+                    anchor="w",
+                ).pack(fill=tk.X, pady=(2, 0))
 
-    def add_domain_from_entry(self) -> None:
-        raw = self.domain_var.get()
+            tk.Label(row, text=entry.last_seen, width=18, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
+                side=tk.LEFT
+            )
+            tk.Label(row, text=str(entry.count), width=9, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 9, "bold")).pack(
+                side=tk.LEFT
+            )
+
+            btns = tk.Frame(row, bg=BG_CARD, width=165)
+            btns.pack(side=tk.LEFT)
+            tk.Button(
+                btns,
+                text="✓ Permitir",
+                bg=BG_BADGE_OK,
+                fg=FG_BADGE_OK,
+                bd=0,
+                padx=8,
+                pady=4,
+                font=(FONT_FAMILY, 8, "bold"),
+                cursor="hand2",
+                command=lambda d=entry.domain: self._allow_from_recent(d, exact=False),
+            ).pack(side=tk.LEFT, padx=(0, 4))
+            tk.Button(
+                btns,
+                text="Exacto",
+                bg=BG_BADGE_IDLE,
+                fg=FG_TEXT,
+                bd=0,
+                padx=7,
+                pady=4,
+                font=(FONT_FAMILY, 8),
+                cursor="hand2",
+                command=lambda d=entry.domain: self._allow_from_recent(d, exact=True),
+            ).pack(side=tk.LEFT)
+
+    # ------------------------------------------------------------------
+    # 4. VISTA CONFIGURACIÓN
+    # ------------------------------------------------------------------
+    def _build_config_view(self) -> None:
+        sv = _ScrollableView(self.view_host)
+        self.views["Configuracion"] = sv
+        body = sv.inner
+
+        # Card 1: Comprobar URL / dominio
+        c1, i1 = _make_card(body, padx=16, pady=16)
+        c1.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(i1, text="Comprobar si un sitio o URL está permitido", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+            fill=tk.X
+        )
+        tk.Label(
+            i1,
+            text="Evalúa la URL aplicando el bloqueo fijo Kosher y todos los paquetes activos actuales.",
+            bg=BG_CARD,
+            fg=FG_MUTED,
+            font=(FONT_FAMILY, 9),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(3, 10))
+
+        row = tk.Frame(i1, bg=BG_CARD)
+        row.pack(fill=tk.X)
+        self.test_url_var = tk.StringVar()
+        ent = ttk.Entry(row, textvariable=self.test_url_var)
+        ent.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8), ipady=2)
+        ent.bind("<Return>", lambda _e: self.run_domain_test())
+        tk.Button(
+            row,
+            text="Probar",
+            bg=BG_BLUE,
+            fg=FG_WHITE,
+            bd=0,
+            padx=14,
+            pady=5,
+            font=(FONT_FAMILY, 9, "bold"),
+            cursor="hand2",
+            command=self.run_domain_test,
+        ).pack(side=tk.LEFT)
+
+        self.test_result_var = tk.StringVar(value="Ingresá una URL o dominio (ej. https://mail.google.com).")
+        self.test_result_lbl = tk.Label(i1, textvariable=self.test_result_var, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 9), anchor="w")
+        self.test_result_lbl.pack(fill=tk.X, pady=(8, 0))
+
+        # Card 2: Respaldo y Restauración
+        c2, i2 = _make_card(body, padx=16, pady=16)
+        c2.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(i2, text="Respaldo, Exportación y Paquetes de Fábrica", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+            fill=tk.X
+        )
+        tk.Label(
+            i2,
+            text="Guardá una copia de tu configuración completa (.json) o lista simple (.txt), o restaurá los paquetes originales.",
+            bg=BG_CARD,
+            fg=FG_MUTED,
+            font=(FONT_FAMILY, 9),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(3, 10))
+
+        b2 = tk.Frame(i2, bg=BG_CARD)
+        b2.pack(fill=tk.X)
+        for text, cmd, bg, fg in [
+            ("Exportar config (.json)", self.export_json, BG_BLUE, FG_WHITE),
+            ("Importar config (.json)", self.import_json, BG_BTN_MUTED, FG_BTN_MUTED),
+            ("Exportar lista (.txt)", self.export_txt, BG_BTN_MUTED, FG_BTN_MUTED),
+            ("Importar lista (.txt)", self.import_txt, BG_BTN_MUTED, FG_BTN_MUTED),
+            ("Restaurar fábrica", self.restore_factory, BG_ERR, FG_ERR),
+        ]:
+            tk.Button(
+                b2,
+                text=text,
+                bg=bg,
+                fg=fg,
+                bd=0,
+                padx=10,
+                pady=6,
+                font=(FONT_FAMILY, 8, "bold"),
+                cursor="hand2",
+                command=cmd,
+            ).pack(side=tk.LEFT, padx=(0, 8))
+
+        # Card 3: Diagnóstico y Auditoría
+        c3, i3 = _make_card(body, padx=16, pady=16)
+        c3.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(i3, text="Diagnóstico de Squid y Registro de Cambios", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+            fill=tk.X
+        )
+        tk.Label(
+            i3,
+            text="Verificá la sintaxis de Squid, aplicá/recargá los archivos ACL o consultá el historial de auditoría.",
+            bg=BG_CARD,
+            fg=FG_MUTED,
+            font=(FONT_FAMILY, 9),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(3, 10))
+
+        b3 = tk.Frame(i3, bg=BG_CARD)
+        b3.pack(fill=tk.X)
+        for text, cmd, bg in [
+            ("Aplicar y recargar Squid", self.reload_squid_now, BG_SLATE),
+            ("Validar squid -k parse", self.validate_squid_syntax, BG_SLATE),
+            ("Ver registro de cambios", self.show_audit_log, BG_BLUE),
+        ]:
+            tk.Button(
+                b3,
+                text=text,
+                bg=bg,
+                fg=FG_WHITE,
+                bd=0,
+                padx=12,
+                pady=6,
+                font=(FONT_FAMILY, 9, "bold"),
+                cursor="hand2",
+                command=cmd,
+            ).pack(side=tk.LEFT, padx=(0, 8))
+
+        # Card 4: Seguridad Linux-liviano
+        c4, i4 = _make_card(body, padx=16, pady=16)
+        c4.pack(fill=tk.X)
+        tk.Label(i4, text="Arquitectura Anti-Evasión (Debian 13)", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(0, 6)
+        )
+        tk.Label(
+            i4,
+            text="• El usuario cotidiano no tiene sudo: solo este panel (vía pkexec root) puede editar la lista blanca.\n"
+            "• nftables bloquea toda salida externa directa (TCP/UDP, IP directa, DoH, DoT y QUIC UDP/443), dejando libre la LAN.\n"
+            "• Firefox ESR fuerza proxy 127.0.0.1:3128 y desactiva DNS-over-HTTPS mediante policies.json.\n"
+            "• GRUB exige contraseña PBKDF2 para editar entradas (e/c), manteniendo encendido directo al escritorio.",
+            bg=BG_CARD,
+            fg=FG_TEXT,
+            font=(FONT_FAMILY, 9),
+            justify=tk.LEFT,
+            anchor="w",
+        ).pack(fill=tk.X)
+
+    # ------------------------------------------------------------------
+    # 5. VISTA AYUDA / FAQ
+    # ------------------------------------------------------------------
+    def _build_ayuda_view(self) -> None:
+        sv = _ScrollableView(self.view_host)
+        self.views["Ayuda"] = sv
+        body = sv.inner
+
+        tk.Label(body, text="Ayuda / Preguntas frecuentes", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 14, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(0, 12)
+        )
+
+        faqs = [
+            (
+                "¿Cómo habilito o bloqueo una página preconfigurada?",
+                "Entrá a «Lista Blanca» y hacé un clic en «Permitir ...» o «Bloquear ...» en la tarjeta del servicio. "
+                "Cada tarjeta ya incluye los dominios auxiliares necesarios (inicio de sesión, imágenes, fuentes y archivos) "
+                "y se aplica al instante en Squid.",
+            ),
+            (
+                "¿Cómo entro a Gmail, Drive, Docs, Fotos, Meet, Zoom o Traductor?",
+                "Una vez permitido el servicio, podés usar el botón «Abrir ↗» de su tarjeta. Eso abre el enlace directo "
+                "(por ejemplo meet.google.com/landing o app.zoom.us/wc) evitando portadas publicitarias o redirecciones a www.google.com.",
+            ),
+            (
+                "¿Por qué siguen bloqueados el buscador de Google y Gemini?",
+                "El paquete «Bloqueo fijo: buscador de Google y Gemini» tiene prioridad absoluta sobre la lista blanca "
+                "para evitar abrir el buscador web o asistentes de IA al habilitar Gmail, Drive o Docs.",
+            ),
+            (
+                "Falta una imagen o un recurso en un sitio permitido",
+                "Abrí la pestaña «Bloqueados Recientes», elegí la ventana «Últimos 30 seg» y presioná «Actualizar registro». "
+                "Vas a ver el dominio exacto que falló junto con una nota que explica si conviene habilitarlo con «✓ Permitir».",
+            ),
+            (
+                "¿El usuario común puede evadir el filtro instalando otro navegador o creando apps en ~/mis-apps/?",
+                "No. El usuario cotidiano no tiene permisos sudo ni salida directa a internet en nftables: cualquier navegador o "
+                "script propio en ~/mis-apps/ queda sujeto exactamente a las mismas reglas de Squid.",
+            ),
+        ]
+        for q, a in faqs:
+            card, inner = _make_card(body, padx=16, pady=14)
+            card.pack(fill=tk.X, pady=(0, 10))
+            tk.Label(inner, text=q, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(fill=tk.X)
+            tk.Label(
+                inner,
+                text=a,
+                bg=BG_CARD,
+                fg=FG_TEXT,
+                font=(FONT_FAMILY, 9),
+                wraplength=700,
+                justify=tk.LEFT,
+                anchor="w",
+            ).pack(fill=tk.X, pady=(6, 0))
+
+    # ------------------------------------------------------------------
+    # LÓGICA DE ACCIONES Y PERSISTENCIA ATÓMICA
+    # ------------------------------------------------------------------
+    def refresh_all(self, initial: bool = False) -> None:
         try:
-            normalized = normalize_domain(raw, include_subdomains=self.subdomains_var.get())
+            self.config = load_config(self.config_path, legacy_domains_path=self.legacy_domains_path)
+        except Exception as exc:
+            if not initial:
+                messagebox.showerror("Error al leer configuración", str(exc), parent=self.root)
+            self.config = load_config(Path("__nonexistent__"), legacy_domains_path=None)
+
+        self.refresh_denied_logs()
+        self._render_service_cards()
+        self._render_packs_list()
+        self._render_estado_view()
+
+        active_svcs = sum(
+            1
+            for p in self.config.packs
+            if p.id and p.id in CATALOG_BY_ID and CATALOG_BY_ID[p.id].is_service and p.enabled
+        )
+        mode_note = "Modo Demo" if self.demo_mode else "Sincronizado con Squid"
+        self.status_var.set(
+            f"{mode_note} · {active_svcs}/{len(SERVICE_PRESETS)} servicios activos · "
+            f"{len(self.config.active_patterns())} reglas permitidas"
+        )
+
+    def _persist_and_apply(self, summary: str) -> bool:
+        if self.demo_mode:
+            self._render_service_cards()
+            self._render_packs_list()
+            self._render_estado_view()
+            self.status_var.set(f"[Demo] {summary} (no guardado en /etc/whitelist).")
+            return True
+
+        if not is_root():
+            messagebox.showerror(
+                "Permisos insuficientes",
+                "Ejecutá el Gestor desde el menú Inicio (pkexec) para aplicar cambios como root.",
+                parent=self.root,
+            )
+            return False
+
+        try:
+            res = apply_config_atomically(
+                self.config,
+                config_path=self.config_path,
+                whitelist_dir=self.whitelist_dir,
+                squid_conf_path=self.squid_conf_path,
+                squid_cmd=self.squid_bin,
+                audit_log_path=self.audit_log_path,
+                action_summary=summary,
+            )
+        except WhitelistError as exc:
+            messagebox.showerror("Error al aplicar cambios", str(exc), parent=self.root)
+            return False
+
+        self._render_service_cards()
+        self._render_packs_list()
+        self._render_estado_view()
+        self.status_var.set(
+            f"Aplicado en Squid · {res['active_services']}/{len(SERVICE_PRESETS)} servicios · "
+            f"{res['active_patterns']} reglas permitidas."
+        )
+        return True
+
+    def _on_toggle_pack(self, pack_id: str) -> None:
+        pack = next((p for p in self.config.packs if p.id == pack_id), None)
+        if pack is None:
+            return
+        prev = pack.enabled
+        toggle_pack(self.config, pack_id, not prev)
+        if not self._persist_and_apply(f"Servicio '{pack.name}' {'permitido' if pack.enabled else 'bloqueado'}"):
+            pack.enabled = prev
+            self._render_service_cards()
+            self._render_packs_list()
+
+    def _on_pack_checkbox(self, pack_key: str, desired: bool) -> None:
+        pack = next((p for p in self.config.packs if (p.id or p.name) == pack_key), None)
+        if pack is None:
+            return
+        prev = pack.enabled
+        if pack.blocks and not desired:
+            ok = messagebox.askyesno(
+                "Desactivar bloqueo",
+                f"Vas a desactivar «{pack.name}».\n\n"
+                "Mientras esté desactivado, el buscador de Google o Gemini podrían quedar accesibles "
+                "si otro paquete los permite.\n\n¿Continuar?",
+                parent=self.root,
+                icon=messagebox.WARNING,
+            )
+            if not ok:
+                pack.enabled = True
+                self._render_packs_list()
+                return
+
+        toggle_pack(self.config, pack_key, desired)
+        if not self._persist_and_apply(f"Paquete '{pack.name}' {'activado' if desired else 'desactivado'}"):
+            pack.enabled = prev
+            self._render_service_cards()
+            self._render_packs_list()
+
+    def _on_open_url(self, url: str) -> None:
+        try:
+            open_url_as_desktop_user(url)
+        except Exception as exc:
+            messagebox.showwarning(
+                "Abrir servicio",
+                f"No se pudo abrir automáticamente el navegador:\n{exc}\n\nDirección: {url}",
+                parent=self.root,
+            )
+
+    def open_add_domain_dialog(self) -> None:
+        dlg = _AddDomainDialog(self.root, custom_pack_names(self.config))
+        self.root.wait_window(dlg)
+        if dlg.result is None:
+            return
+        pattern, pack_name = dlg.result
+        _pack, added = add_domain_to_pack(self.config, pattern, pack_name=pack_name)
+        if not added:
+            messagebox.showinfo("Ya existe", f"'{pattern}' ya está en '{pack_name}'.", parent=self.root)
+            return
+        self._persist_and_apply(f"Agregado '{pattern}' a '{pack_name}'")
+
+    def _on_remove_domain(self, domain: str, pack_key: str, is_block_pack: bool) -> None:
+        msg = (
+            f"«{domain}» está en un paquete de bloqueo. Si lo quitás, dejará de bloquearse si otro paquete lo permite.\n\n¿Quitar?"
+            if is_block_pack
+            else f"¿Eliminar '{domain}' de este paquete?"
+        )
+        if not messagebox.askyesno("Confirmar eliminación", msg, parent=self.root):
+            return
+        removed = remove_domain_from_config(self.config, domain, pack_key=pack_key)
+        if removed:
+            self._persist_and_apply(f"Eliminado '{domain}' de '{pack_key}'")
+
+    def _allow_from_recent(self, domain: str, exact: bool) -> None:
+        try:
+            pattern = normalize_user_input(domain, exact=exact)
         except ValueError as exc:
             messagebox.showwarning("Dominio inválido", str(exc), parent=self.root)
             return
 
-        if normalized in self.entries:
-            messagebox.showinfo("Ya existe", f"'{normalized}' ya está en la lista.", parent=self.root)
-            return
-
-        cleaned, pruned = deduplicate_and_prune(self.entries + [normalized])
-        self.entries = cleaned
-        self.domain_var.set("")
-        self._render_allowed_list()
-        extra = f" (simplificados: {', '.join(pruned)})" if pruned else ""
-        self._set_dirty(True, f"Agregado '{normalized}'{extra}. Pendiente de aplicar.")
-
-    def remove_selected_domains(self) -> None:
-        sel = self.allowed_listbox.curselection()
-        if not sel:
-            return
-        to_remove = {self.allowed_listbox.get(idx) for idx in sel}
-        self.entries = [item for item in self.entries if item not in to_remove]
-        self._render_allowed_list()
-        self._set_dirty(True, f"Eliminados {len(to_remove)} dominio(s). Pendiente de aplicar.")
-
-    def refresh_denied_logs(self) -> None:
-        for row_id in self.denied_tree.get_children():
-            self.denied_tree.delete(row_id)
-
-        needle = self.denied_filter_var.get().strip().lower()
-        since_sec = self.denied_window_map.get(self.denied_window_var.get())
-        entries = parse_squid_denied_log(self.access_log_path, since_seconds=since_sec)
-        for item in entries:
-            if needle and needle not in item.domain:
-                continue
-            self.denied_tree.insert(
-                "",
-                tk.END,
-                values=(item.domain, item.count, item.last_method, item.last_seen),
-            )
-
-    def allow_selected_denied(self, include_subdomains: bool) -> None:
-        selected = self.denied_tree.selection()
-        if not selected:
-            messagebox.showinfo(
-                "Sin selección",
-                "Seleccioná al menos un dominio bloqueado de la tabla.",
+        if covers_kosher_blocked_sites(pattern):
+            ok = messagebox.askyesno(
+                "Dominio amplio",
+                f"«{pattern}» cubre dominios del buscador de Google o Gemini. ¿Agregar igual a '{CUSTOM_PACK_NAME}'?",
                 parent=self.root,
+                icon=messagebox.WARNING,
             )
-            return
+            if not ok:
+                return
 
-        added: list[str] = []
-        for item_id in selected:
-            vals = self.denied_tree.item(item_id, "values")
-            if not vals:
-                continue
-            dom = str(vals[0])
-            try:
-                norm = normalize_domain(dom, include_subdomains=include_subdomains)
-            except ValueError:
-                continue
-            if norm not in self.entries:
-                self.entries.append(norm)
-                added.append(norm)
-
+        _pack, added = add_domain_to_pack(self.config, pattern, pack_name=CUSTOM_PACK_NAME)
         if not added:
-            messagebox.showinfo("Sin cambios", "Los dominios seleccionados ya estaban permitidos.", parent=self.root)
+            messagebox.showinfo("Ya existe", f"'{pattern}' ya estaba permitido en '{CUSTOM_PACK_NAME}'.", parent=self.root)
             return
-
-        self.entries, _ = deduplicate_and_prune(self.entries)
-        self._render_allowed_list()
-        self._set_dirty(True)
-        self.apply_changes(summary=f"Aprobación rápida desde bloqueados: {', '.join(added)}")
-
-    def add_preset(self, key: str) -> None:
-        info = PRESETS[key]
-        domains = list(info["domains"])  # type: ignore[arg-type]
-        cleaned, pruned = deduplicate_and_prune(self.entries + domains)
-        self.entries = cleaned
-        self._render_allowed_list()
-        self._set_dirty(
-            True,
-            f"Perfil '{info['label']}' agregado ({len(domains)} reglas). Presioná 'Guardar y aplicar cambios'.",
-        )
-        if pruned:
-            messagebox.showinfo(
-                "Reglas simplificadas",
-                "Se consolidaron subdominios redundantes cubiertos por comodines:\n" + "\n".join(pruned),
-                parent=self.root,
-            )
+        self._persist_and_apply(f"Permitido desde Bloqueados Recientes: '{pattern}'")
 
     def run_domain_test(self) -> None:
         raw = self.test_url_var.get()
         try:
-            allowed, rule = test_domain_against_list(raw, self.entries)
+            res = test_domain_against_config(raw, self.config)
         except ValueError as exc:
+            self.test_result_lbl.configure(fg=FG_WARN)
             self.test_result_var.set(f"Entrada inválida: {exc}")
             return
 
-        if allowed:
-            self.test_result_var.set(f"PERMITIDO — coincide con la regla: {rule}")
+        if res["hard_blocked"]:
+            self.test_result_lbl.configure(fg=FG_ERR)
+            self.test_result_var.set(
+                f"BLOQUEADO FIJO — '{res['host']}' coincide con '{res['matched_rule']}' en '{res['matched_pack']}'."
+            )
+        elif res["allowed"]:
+            self.test_result_lbl.configure(fg=FG_BADGE_OK)
+            self.test_result_var.set(
+                f"PERMITIDO — '{res['host']}' coincide con '{res['matched_rule']}' (paquete: {res['matched_pack']})."
+            )
         else:
-            self.test_result_var.set("BLOQUEADO — no coincide con ninguna regla de la lista.")
+            self.test_result_lbl.configure(fg=FG_ERR)
+            self.test_result_var.set(f"BLOQUEADO — '{res['host']}' no está en ningún paquete habilitado.")
 
-    def export_list(self) -> None:
+    def export_json(self) -> None:
         target = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Exportar lista blanca",
-            defaultextension=".txt",
-            initialfile="whitelist-backup.txt",
-            filetypes=[("Archivos de texto", "*.txt"), ("Todos", "*.*")],
+            title="Exportar configuración LockSuite",
+            defaultextension=".json",
+            initialfile="locksuite-whitelist.json",
+            filetypes=[("JSON", "*.json"), ("Todos", "*.*")],
         )
         if not target:
             return
-        Path(target).write_text("\n".join(self.entries) + "\n", encoding="utf-8")
-        messagebox.showinfo("Exportado", f"Lista guardada en:\n{target}", parent=self.root)
+        Path(target).write_text(self.config.to_json(), encoding="utf-8")
+        messagebox.showinfo("Exportado", f"Configuración guardada en:\n{target}", parent=self.root)
 
-    def import_list(self) -> None:
+    def import_json(self) -> None:
         src = filedialog.askopenfilename(
             parent=self.root,
-            title="Importar lista blanca",
-            filetypes=[("Archivos de texto", "*.txt"), ("Todos", "*.*")],
+            title="Importar configuración LockSuite",
+            filetypes=[("JSON", "*.json"), ("Todos", "*.*")],
         )
         if not src:
             return
-        imported: list[str] = []
+        try:
+            imported = WhitelistConfig.from_json(Path(src).read_text(encoding="utf-8", errors="replace"))
+            preset_sync(imported)
+        except Exception as exc:
+            messagebox.showerror("Archivo inválido", f"No se pudo importar el JSON:\n{exc}", parent=self.root)
+            return
+
+        self.config = imported
+        self._persist_and_apply(f"Configuración importada desde {Path(src).name}")
+
+    def export_txt(self) -> None:
+        target = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Exportar dominios activos (.txt)",
+            defaultextension=".txt",
+            initialfile="whitelist-domains.txt",
+            filetypes=[("Texto", "*.txt"), ("Todos", "*.*")],
+        )
+        if not target:
+            return
+        Path(target).write_text("\n".join(self.config.active_patterns()) + "\n", encoding="utf-8")
+        messagebox.showinfo("Exportado", f"Lista exportada en:\n{target}", parent=self.root)
+
+    def import_txt(self) -> None:
+        src = filedialog.askopenfilename(
+            parent=self.root,
+            title="Importar dominios (.txt) a Personalizados",
+            filetypes=[("Texto", "*.txt"), ("Todos", "*.*")],
+        )
+        if not src:
+            return
+        added_count = 0
         invalid: list[str] = []
         for line in Path(src).read_text(encoding="utf-8", errors="replace").splitlines():
             clean = line.split("#", 1)[0].strip()
             if not clean:
                 continue
             try:
-                imported.append(normalize_domain(clean, include_subdomains=clean.startswith(".")))
+                pat = normalize_user_input(clean)
             except ValueError:
                 invalid.append(clean)
+                continue
+            _, added = add_domain_to_pack(self.config, pat, pack_name=CUSTOM_PACK_NAME)
+            if added:
+                added_count += 1
 
-        self.entries, _ = deduplicate_and_prune(self.entries + imported)
-        self._render_allowed_list()
-        self._set_dirty(True, f"Importados {len(imported)} dominios válidos. Pendiente de aplicar.")
+        self._persist_and_apply(f"Importados {added_count} dominios a '{CUSTOM_PACK_NAME}'")
         if invalid:
             messagebox.showwarning(
                 "Líneas omitidas",
@@ -465,11 +1521,42 @@ class WhitelistManagerApp:
                 parent=self.root,
             )
 
+    def restore_factory(self) -> None:
+        ok = messagebox.askyesno(
+            "Restaurar paquetes de fábrica",
+            "Se restaurarán los paquetes preconfigurados a su estado original.\n"
+            "¿Querés conservar tus paquetes personalizados?",
+            parent=self.root,
+        )
+        if not ok:
+            return
+        self.config = reset_factory_presets(self.config, keep_custom=True)
+        self._persist_and_apply("Paquetes de fábrica restaurados")
+
+    def reload_squid_now(self) -> None:
+        self._persist_and_apply("Recarga manual de Squid")
+
+    def validate_squid_syntax(self) -> None:
+        if self.demo_mode:
+            compiled = compile_squid_files(self.config)
+            messagebox.showinfo(
+                "Modo Demo",
+                "Compilación en memoria OK:\n"
+                + "\n".join(f"• {k}: {len(v.splitlines())} líneas" for k, v in compiled.items()),
+                parent=self.root,
+            )
+            return
+        proc = subprocess.run([self.squid_bin, "-k", "parse", "-f", str(self.squid_conf_path)], capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            messagebox.showinfo("Squid OK", "La sintaxis de Squid (`squid -k parse`) es válida.", parent=self.root)
+        else:
+            messagebox.showerror("Error Squid", (proc.stderr or proc.stdout or "Fallo desconocido").strip(), parent=self.root)
+
     def show_audit_log(self) -> None:
         win = tk.Toplevel(self.root)
         win.title("Registro de cambios de Lista Blanca")
-        win.geometry("620x360")
-        txt = tk.Text(win, wrap=tk.WORD, font=("Monospace", 9))
+        win.geometry("660x380")
+        txt = tk.Text(win, wrap=tk.WORD, font=(MONO_FAMILY, 9))
         txt.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
         if self.audit_log_path.exists():
             content = self.audit_log_path.read_text(encoding="utf-8", errors="replace")
@@ -478,58 +1565,11 @@ class WhitelistManagerApp:
             txt.insert("1.0", f"(No existe {self.audit_log_path} aún)")
         txt.configure(state=tk.DISABLED)
 
-    def apply_changes(self, summary: str = "Actualización desde Gestor Gráfico") -> None:
-        if self.demo_mode:
-            messagebox.showinfo(
-                "Modo demo",
-                "Modo solo lectura activo: no se escribió en /etc/whitelist ni se recargó Squid.",
-                parent=self.root,
-            )
-            return
-
-        if os.geteuid() != 0:
-            messagebox.showerror(
-                "Permisos insuficientes",
-                "Ejecutá el Gestor mediante pkexec (menú Inicio) para aplicar cambios como root.",
-                parent=self.root,
-            )
-            return
-
-        try:
-            res = apply_whitelist_atomically(
-                self.entries,
-                domains_path=self.domains_path,
-                squid_conf_path=self.squid_conf_path,
-                squid_bin=self.squid_bin,
-                audit_log_path=self.audit_log_path,
-                action_summary=summary,
-            )
-        except WhitelistError as exc:
-            messagebox.showerror("Error al aplicar cambios", str(exc), parent=self.root)
-            return
-
-        self.entries = list(res["entries"])  # type: ignore[arg-type]
-        self._render_allowed_list()
-        self._set_dirty(False, "Cambios validados con Squid y aplicados correctamente.")
-        messagebox.showinfo(
-            "Aplicado",
-            f"Lista blanca actualizada ({len(self.entries)} dominios activos) y Squid recargado.",
-            parent=self.root,
-        )
-
-    def _on_close(self) -> None:
-        if self.dirty:
-            if not messagebox.askyesno(
-                "Cambios sin guardar",
-                "Tenés cambios sin aplicar en Squid. ¿Salir de todos modos?",
-                parent=self.root,
-            ):
-                return
-        self.root.destroy()
-
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Gestor gráfico de Lista Blanca Squid.")
+    parser = argparse.ArgumentParser(description="LockSuite Linux — Gestor gráfico de Lista Blanca Squid.")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--whitelist-dir", type=Path, default=None)
     parser.add_argument("--domains", type=Path, default=DEFAULT_DOMAINS_PATH)
     parser.add_argument("--squid-conf", type=Path, default=DEFAULT_SQUID_CONF_PATH)
     parser.add_argument("--access-log", type=Path, default=DEFAULT_ACCESS_LOG_PATH)
@@ -538,25 +1578,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo", action="store_true", help="Modo de prueba en solo lectura")
     args = parser.parse_args(argv)
 
-    demo_mode = args.demo or (os.geteuid() != 0)
+    demo_mode = args.demo or (not is_root())
 
     root = tk.Tk()
-    if os.geteuid() != 0 and not args.demo:
+    if (not is_root()) and not args.demo:
         messagebox.showwarning(
             "Requiere administrador",
             "El Gestor se abrió sin permisos de administrador.\n"
-            "Abrilo desde el menú Inicio (pkexec) para poder guardar cambios.",
+            "Abrilo desde el menú Inicio (pkexec) para poder guardar y aplicar cambios.",
             parent=root,
         )
 
     WhitelistManagerApp(
         root=root,
-        domains_path=args.domains,
+        config_path=args.config,
+        whitelist_dir=args.whitelist_dir or args.config.parent,
         squid_conf_path=args.squid_conf,
         access_log_path=args.access_log,
         audit_log_path=args.audit_log,
         squid_bin=args.squid_bin,
         demo_mode=demo_mode,
+        legacy_domains_path=args.domains,
     )
     root.mainloop()
     return 0
