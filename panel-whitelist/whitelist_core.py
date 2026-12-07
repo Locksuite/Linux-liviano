@@ -1495,7 +1495,7 @@ def open_url_as_desktop_user(url: str) -> None:
             opener = shutil.which("xdg-open") or shutil.which("firefox-esr") or shutil.which("firefox")
             if not opener:
                 raise RuntimeError("No se encontró xdg-open ni Firefox en el sistema.")
-            env_parts = []
+            env_parts = ["XDG_CURRENT_DESKTOP=XFCE"]
             for var in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"):
                 val = os.environ.get(var)
                 if val:

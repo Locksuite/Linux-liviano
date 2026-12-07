@@ -7,5 +7,5 @@ Exec=/usr/local/bin/rescate-discos
 Icon=drive-harddisk
 Terminal=false
 Categories=System;Utility;
-StartupNotify=true
+StartupNotify=false
 Keywords=discos;rescate;photorec;testdisk;grsync;usb;respaldo;timeshift;

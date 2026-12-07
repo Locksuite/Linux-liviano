@@ -7,5 +7,5 @@ Exec=pkexec /usr/local/bin/whitelist-manager
 Icon=security-high
 Terminal=false
 Categories=System;Settings;Security;
-StartupNotify=true
+StartupNotify=false
 Keywords=locksuite;whitelist;squid;internet;dominios;bloqueo;

@@ -7,5 +7,5 @@ Exec=/usr/local/bin/buscador-contenido
 Icon=edit-find
 Terminal=false
 Categories=Utility;FileTools;
-StartupNotify=true
+StartupNotify=false
 Keywords=buscar;texto;pdfgrep;ripgrep;duplicados;fdupes;word;

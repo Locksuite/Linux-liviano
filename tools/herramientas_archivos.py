@@ -86,14 +86,33 @@ def convert_text_encoding(src: Path, mode: str) -> tuple[bool, str, Path | None]
     return True, f"Convertido de {src_enc.upper()} a UTF-8 en {out.name}", out
 
 
-def run_pdf_ocr(src: Path) -> tuple[bool, str, Path | None]:
+def detect_ocr_langs() -> str:
+    if not shutil.which("tesseract"):
+        return "spa+eng"
+    try:
+        proc = subprocess.run(
+            ["tesseract", "--list-langs"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=3,
+        )
+        avail = {ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()}
+        chosen = [lang for lang in ("spa", "eng", "heb") if lang in avail]
+        return "+".join(chosen) if chosen else "eng"
+    except (OSError, subprocess.SubprocessError):
+        return "spa+eng"
+
+
+def run_pdf_ocr(src: Path, langs: str | None = None) -> tuple[bool, str, Path | None]:
     if not src.is_file():
         return False, f"No se encontró: {src}", None
     if not shutil.which("ocrmypdf"):
         return False, "Falta instalar 'ocrmypdf'.", None
+    chosen_langs = langs or detect_ocr_langs()
     out = unique_out_path(src.with_name(f"{src.stem}_buscable.pdf"))
     proc = subprocess.run(
-        ["ocrmypdf", "-l", "spa+eng", "--skip-text", str(src), str(out)],
+        ["ocrmypdf", "-l", chosen_langs, "--skip-text", str(src), str(out)],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -102,8 +121,45 @@ def run_pdf_ocr(src: Path) -> tuple[bool, str, Path | None]:
         timeout=180,
     )
     if proc.returncode == 0 and out.is_file():
-        return True, f"PDF buscable creado: {out.name}", out
+        return True, f"PDF buscable creado ({chosen_langs}): {out.name}", out
     return False, (proc.stderr or proc.stdout or "Error en ocrmypdf").strip(), None
+
+
+def compress_pdf_gs(src: Path) -> tuple[bool, str, Path | None]:
+    if not src.is_file():
+        return False, f"No se encontró: {src}", None
+    if shutil.which("accion-archivo"):
+        out_expected = unique_out_path(src.with_name(f"{src.stem}_liviano.pdf"))
+        proc = subprocess.run(
+            ["accion-archivo", "pdf-comprimir", str(src)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=90,
+        )
+        if proc.returncode == 0:
+            return True, f"PDF comprimido guardado en la misma carpeta.", out_expected if out_expected.is_file() else None
+        return False, (proc.stderr or proc.stdout or "Error al comprimir PDF.").strip(), None
+    if not shutil.which("gs"):
+        return False, "Falta instalar 'ghostscript' (gs).", None
+    out = unique_out_path(src.with_name(f"{src.stem}_liviano.pdf"))
+    proc = subprocess.run(
+        [
+            "gs", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.4", "-dPDFSETTINGS=/ebook",
+            "-dNOPAUSE", "-dQUIET", "-dBATCH", f"-sOutputFile={out}", str(src),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=90,
+    )
+    if proc.returncode == 0 and out.is_file():
+        return True, f"PDF comprimido guardado: {out.name}", out
+    return False, (proc.stderr or proc.stdout or "Error en ghostscript").strip(), None
 
 
 def run_pdf_qpdf(src: Path, action: str, password: str = "") -> tuple[bool, str, Path | None]:
@@ -304,9 +360,21 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
     ).pack(side=tk.RIGHT)
 
     pass_row = tk.Frame(in2, bg=ui_theme.BG_CARD)
-    pass_row.pack(fill=tk.X, pady=(0, 12))
+    pass_row.pack(fill=tk.X, pady=(0, 8))
     tk.Label(pass_row, text="Contraseña (solo si protegés o desbloqueás):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT, padx=(0, 8))
     ttk.Entry(pass_row, textvariable=pdf_pass_var, show="*", width=22).pack(side=tk.LEFT)
+
+    ocr_lang_map = {
+        "Automático (spa + eng + heb)": "",
+        "Español + Inglés (spa+eng)": "spa+eng",
+        "Español + Inglés + Hebreo (spa+eng+heb)": "spa+eng+heb",
+        "Solo Hebreo (heb)": "heb",
+    }
+    ocr_lang_var = tk.StringVar(value="Automático (spa + eng + heb)")
+    lang_row = tk.Frame(in2, bg=ui_theme.BG_CARD)
+    lang_row.pack(fill=tk.X, pady=(0, 10))
+    tk.Label(lang_row, text="Idiomas OCR:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT, padx=(0, 8))
+    ttk.Combobox(lang_row, textvariable=ocr_lang_var, values=list(ocr_lang_map.keys()), state="readonly", width=36).pack(side=tk.LEFT)
 
     def do_pdf_action(action: str) -> None:
         src = Path(pdf_var.get().strip())
@@ -315,13 +383,10 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
             return
         status_var.set("Procesando PDF...")
         if action == "ocr":
-            fn = lambda: run_pdf_ocr(src)
+            chosen_lang = ocr_lang_map.get(ocr_lang_var.get(), "") or None
+            fn = lambda: run_pdf_ocr(src, langs=chosen_lang)
         elif action == "compress":
-            fn = lambda: (
-                subprocess.run(["accion-archivo", "pdf-comprimir", str(src)], check=False).returncode == 0,
-                "PDF comprimido guardado en la misma carpeta.",
-                None,
-            )
+            fn = lambda: compress_pdf_gs(src)
         else:
             fn = lambda: run_pdf_qpdf(src, action, pdf_pass_var.get())
         run_bg(
@@ -395,18 +460,32 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
         def run_img() -> tuple[bool, str, None]:
             if mode == "optimize":
                 done = 0
+                skipped = 0
                 for raw in targets:
                     p = Path(raw)
                     ext = p.suffix.lower()
-                    out = unique_out_path(p.with_name(f"{p.stem}_opt{p.suffix}"))
-                    shutil.copy2(p, out)
                     if ext in (".jpg", ".jpeg") and shutil.which("jpegoptim"):
-                        subprocess.run(["jpegoptim", "--strip-all", "-q", str(out)], check=False)
-                        done += 1
+                        out = unique_out_path(p.with_name(f"{p.stem}_opt{p.suffix}"))
+                        shutil.copy2(p, out)
+                        proc = subprocess.run(["jpegoptim", "--strip-all", "-q", str(out)], capture_output=True, check=False)
+                        if proc.returncode == 0:
+                            done += 1
+                        else:
+                            out.unlink(missing_ok=True)
                     elif ext == ".png" and shutil.which("optipng"):
-                        subprocess.run(["optipng", "-quiet", "-o2", str(out)], check=False)
-                        done += 1
-                return True, f"Se optimizaron {done} imagen(es) en copia nueva (_opt).", None
+                        out = unique_out_path(p.with_name(f"{p.stem}_opt{p.suffix}"))
+                        shutil.copy2(p, out)
+                        proc = subprocess.run(["optipng", "-quiet", "-o2", str(out)], capture_output=True, check=False)
+                        if proc.returncode == 0:
+                            done += 1
+                        else:
+                            out.unlink(missing_ok=True)
+                    else:
+                        skipped += 1
+                if done == 0:
+                    return False, "No se pudo optimizar (solo JPG/PNG con jpegoptim/optipng instalados).", None
+                extra = f" ({skipped} omitida(s) por formato)" if skipped else ""
+                return True, f"Se optimizaron {done} imagen(es) en copia nueva (_opt){extra}.", None
 
             if shutil.which("accion-archivo"):
                 proc = subprocess.run(["accion-archivo", "img-convertir", "--preset", mode, *targets], capture_output=True, text=True, check=False)

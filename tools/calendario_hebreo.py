@@ -12,6 +12,11 @@ import re
 import sys
 import tkinter as tk
 from tkinter import ttk
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+except ImportError:  # pragma: no cover
+    ZoneInfo = None  # type: ignore[assignment]
+    ZoneInfoNotFoundError = Exception  # type: ignore[assignment,misc]
 
 TOOLS_DIR = Path(__file__).resolve().parent
 LIB_DIR = Path("/usr/local/lib/linux-liviano")
@@ -82,6 +87,30 @@ CITY_PRESETS: dict[str, tuple[float, float, float, int]] = {
     "Madrid, ES": (40.4168, -3.7038, 1.0, 18),
     "Ciudad de México, MX": (19.4326, -99.1332, -6.0, 18),
 }
+
+CITY_TIMEZONES: dict[str, str] = {
+    "Buenos Aires, AR": "America/Argentina/Buenos_Aires",
+    "Jerusalén, IL": "Asia/Jerusalem",
+    "Tel Aviv, IL": "Asia/Jerusalem",
+    "Nueva York, US": "America/New_York",
+    "Miami, US": "America/New_York",
+    "Madrid, ES": "Europe/Madrid",
+    "Ciudad de México, MX": "America/Mexico_City",
+}
+
+
+def resolve_tz_hours(city_name: str, gdate: date, fallback_tz: float) -> float:
+    """Devuelve el desplazamiento UTC real (con DST verano/invierno) para la ciudad y fecha."""
+    tz_id = CITY_TIMEZONES.get(city_name)
+    if tz_id and ZoneInfo is not None:
+        try:
+            dt = datetime(gdate.year, gdate.month, gdate.day, 12, 0, tzinfo=ZoneInfo(tz_id))
+            off = dt.utcoffset()
+            if off is not None:
+                return off.total_seconds() / 3600.0
+        except (ZoneInfoNotFoundError, OSError, ValueError):
+            pass
+    return fallback_tz
 
 
 @dataclass(frozen=True)
@@ -794,7 +823,9 @@ def launch_gui() -> int:
         hols = get_jewish_holidays(d, israel_var.get())
         sel_hol_var.set("🎉 " + " · ".join(hols) if hols else "")
 
-        lat, lon, tz, c_mins = CITY_PRESETS.get(city_var.get(), (-34.6037, -58.3816, -3.0, 18))
+        city_sel = city_var.get()
+        lat, lon, tz_std, c_mins = CITY_PRESETS.get(city_sel, (-34.6037, -58.3816, -3.0, 18))
+        tz = resolve_tz_hours(city_sel, d, tz_std)
         zmanim = compute_zmanim_list(d, lat=lat, lon=lon, tz_hours=tz, candle_mins=c_mins, israel=israel_var.get())
         for item in tree_z.get_children():
             tree_z.delete(item)
@@ -818,7 +849,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cli:
         d = date.fromisoformat(args.date) if args.date else date.today()
         hd = gregorian_to_hebrew(d)
-        cname, lat, lon, tz, c_mins = detect_default_coords()
+        cname, lat, lon, tz_std, c_mins = detect_default_coords()
+        tz = resolve_tz_hours(cname, d, tz_std)
         print(f"Fecha      : {d.isoformat()}")
         print(f"Hebreo     : {hd.format_es()} ({hd.format_he()})")
         print(f"Parashá    : {get_parasha_for_shabbat(d)}")

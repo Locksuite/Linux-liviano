@@ -96,10 +96,12 @@ PYEOF
     mkdir -p "${home_dir}/paquetes-offline"
     chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/paquetes-offline"
 
-    local launcher5_dir="${home_dir}/.config/xfce4/panel/launcher-5"
-    mkdir -p "$launcher5_dir"
-    cp -f /usr/share/applications/estado-sistema.desktop "${launcher5_dir}/estado-sistema.desktop"
-    chown -R "${TARGET_USER}:${TARGET_USER}" "$launcher5_dir"
+    local launcher5_dir
+    for launcher5_dir in "${home_dir}/.config/xfce4/panel/launcher-5" "/etc/skel/.config/xfce4/panel/launcher-5"; do
+        mkdir -p "$launcher5_dir"
+        cp -f /usr/share/applications/estado-sistema.desktop "${launcher5_dir}/estado-sistema.desktop"
+    done
+    chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/.config/xfce4/panel/launcher-5"
 
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database /usr/share/applications >/dev/null 2>&1 || true

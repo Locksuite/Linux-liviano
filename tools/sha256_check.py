@@ -7,6 +7,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import sys
+import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -124,23 +125,50 @@ def launch_gui(initial_files: list[str]) -> int:
 
     def load_files(paths: list[str]) -> None:
         nonlocal current_hashes
-        results: list[tuple[Path, int, str]] = []
-        for raw in paths:
-            p = Path(raw)
-            if p.is_file():
-                results.append((p, p.stat().st_size, compute_sha256(p)))
-        current_hashes = results
+        valid = [Path(raw) for raw in paths if Path(raw).is_file()]
+        if not valid:
+            current_hashes = []
+            txt.configure(state=tk.NORMAL)
+            txt.delete("1.0", tk.END)
+            txt.insert("1.0", "Tocá 'Elegir archivo(s)...' para calcular la huella SHA-256.")
+            txt.configure(state=tk.DISABLED)
+            refresh_comparison()
+            status_var.set("Ningún archivo cargado.")
+            return
 
+        status_var.set("Calculando huella SHA-256...")
         txt.configure(state=tk.NORMAL)
         txt.delete("1.0", tk.END)
-        if not results:
-            txt.insert("1.0", "Tocá 'Elegir archivo(s)...' para calcular la huella SHA-256.")
-        else:
-            for p, sz, digest in results:
-                txt.insert(tk.END, f"{digest}  {p.name} ({format_bytes(sz)})\n")
+        txt.insert("1.0", "Calculando huella SHA-256, esperá un momento...")
         txt.configure(state=tk.DISABLED)
-        refresh_comparison()
-        status_var.set(f"{len(results)} archivo(s) verificado(s)." if results else "Ningún archivo cargado.")
+
+        def worker() -> None:
+            results: list[tuple[Path, int, str]] = []
+            for p in valid:
+                try:
+                    results.append((p, p.stat().st_size, compute_sha256(p)))
+                except OSError:
+                    continue
+            try:
+                root.after(0, lambda: _apply_hashes(results))
+            except tk.TclError:
+                pass
+
+        def _apply_hashes(results: list[tuple[Path, int, str]]) -> None:
+            nonlocal current_hashes
+            current_hashes = results
+            txt.configure(state=tk.NORMAL)
+            txt.delete("1.0", tk.END)
+            if not results:
+                txt.insert("1.0", "No se pudieron leer los archivos seleccionados.")
+            else:
+                for p, sz, digest in results:
+                    txt.insert(tk.END, f"{digest}  {p.name} ({format_bytes(sz)})\n")
+            txt.configure(state=tk.DISABLED)
+            refresh_comparison()
+            status_var.set(f"{len(results)} archivo(s) verificado(s)." if results else "Ningún archivo cargado.")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def pick_files() -> None:
         chosen = filedialog.askopenfilenames(title="Elegir archivo(s) para calcular SHA-256", initialdir=str(Path.home()), parent=root)

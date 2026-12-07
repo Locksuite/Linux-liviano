@@ -31,6 +31,15 @@ mapfile -t TOUCHPAD_IDS < <(
 )
 
 if [[ "${#TOUCHPAD_IDS[@]}" -eq 0 ]]; then
+    while IFS= read -r dev_id; do
+        [[ -n "$dev_id" ]] || continue
+        if xinput list-props "$dev_id" 2>/dev/null | grep -qi "libinput Tapping Enabled"; then
+            TOUCHPAD_IDS+=("$dev_id")
+        fi
+    done < <(xinput list --id-only 2>/dev/null || true)
+fi
+
+if [[ "${#TOUCHPAD_IDS[@]}" -eq 0 ]]; then
     notify_user "Touchpad" "No se detectó ningún touchpad en este equipo."
     exit 0
 fi

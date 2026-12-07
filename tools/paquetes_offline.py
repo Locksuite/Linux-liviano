@@ -95,8 +95,16 @@ def launch_gui() -> int:
         if not shutil.which("pkexec"):
             messagebox.showwarning("Sin pkexec", "Ejecutá como root: apt-get install ./*.deb", parent=root)
             return
-        deb_args = " ".join(f'"{p}"' for p in debs)
-        cmd = ["xfce4-terminal", "--title=Instalar paquetes .deb", "-e", f"bash -c 'pkexec apt-get install -y {deb_args}; echo; read -p \"Presioná Enter para cerrar...\"'"]
+        cmd = [
+            "xfce4-terminal",
+            "--title=Instalar paquetes .deb",
+            "-x",
+            "bash",
+            "-c",
+            'pkexec apt-get install -y "$@"; echo; read -r -p "Presioná Enter para cerrar..."',
+            "_",
+            *(str(p) for p in debs),
+        ]
         subprocess.Popen(cmd, start_new_session=True)
 
     def build_local_index() -> None:
@@ -104,10 +112,18 @@ def launch_gui() -> int:
         if not shutil.which("dpkg-scanpackages"):
             messagebox.showinfo("Falta dpkg-dev", "Instalá dpkg-dev (Fase 5).", parent=root)
             return
-        proc = subprocess.run(["dpkg-scanpackages", ".", "/dev/null"], cwd=str(folder), capture_output=True, check=False)
+        proc = subprocess.run(
+            ["dpkg-scanpackages", ".", "/dev/null"],
+            cwd=str(folder),
+            capture_output=True,
+            check=False,
+        )
         if proc.returncode == 0:
             (folder / "Packages").write_bytes(proc.stdout)
             messagebox.showinfo("Índice creado", f"Se generó {folder / 'Packages'} correctamente.", parent=root)
+        else:
+            err = proc.stderr.decode("utf-8", errors="replace").strip() or "Error ejecutando dpkg-scanpackages."
+            messagebox.showerror("Error al generar índice", err, parent=root)
 
     b1 = tk.Frame(in1, bg=ui_theme.BG_CARD)
     b1.pack(fill=tk.X)
@@ -135,7 +151,16 @@ def launch_gui() -> int:
             return
         sig_file = Path(folder_var.get()) / "pedido-actualizaciones.sig"
         subprocess.Popen(
-            ["xfce4-terminal", "-e", f"bash -c 'pkexec apt-offline set \"{sig_file}\"; echo; read -p \"Listo. Enter para cerrar...\"'"],
+            [
+                "xfce4-terminal",
+                "--title=Generar pedido apt-offline",
+                "-x",
+                "bash",
+                "-c",
+                'pkexec apt-offline set "$1"; echo; read -r -p "Listo. Enter para cerrar..."',
+                "_",
+                str(sig_file),
+            ],
             start_new_session=True,
         )
 
@@ -146,7 +171,16 @@ def launch_gui() -> int:
         bundle = filedialog.askopenfilename(title="Elegir archivo .zip descargado con apt-offline", filetypes=[("ZIP", "*.zip"), ("Todos", "*.*")], parent=root)
         if bundle:
             subprocess.Popen(
-                ["xfce4-terminal", "-e", f"bash -c 'pkexec apt-offline install \"{bundle}\"; echo; read -p \"Listo. Enter para cerrar...\"'"],
+                [
+                    "xfce4-terminal",
+                    "--title=Instalar paquete apt-offline",
+                    "-x",
+                    "bash",
+                    "-c",
+                    'pkexec apt-offline install "$1"; echo; read -r -p "Listo. Enter para cerrar..."',
+                    "_",
+                    str(bundle),
+                ],
                 start_new_session=True,
             )
 

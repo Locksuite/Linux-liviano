@@ -7,5 +7,5 @@ Exec=/usr/local/bin/herramientas-archivos
 Icon=accessories-text-editor
 Terminal=false
 Categories=Utility;Office;
-StartupNotify=true
+StartupNotify=false
 Keywords=pandoc;convertir;word;odt;epub;pdf;ocrmypdf;qpdf;mat2;exif;codificacion;

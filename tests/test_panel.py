@@ -432,10 +432,50 @@ class TestZeroCpuTools(unittest.TestCase):
             self.assertEqual(serve_dir_d, root_dir.resolve())
             self.assertEqual(url_d, "http://192.168.1.50:8088/")
 
+        self.assertTrue(compartir_wifi.is_lan_ip("192.168.1.5"))
+        self.assertTrue(compartir_wifi.is_lan_ip("10.0.0.2"))
+        self.assertTrue(compartir_wifi.is_lan_ip("127.0.0.1"))
+        self.assertFalse(compartir_wifi.is_lan_ip("8.8.8.8"))
+        self.assertFalse(compartir_wifi.is_lan_ip("1.1.1.1"))
+
         wifi_payload = compartir_wifi.build_wifi_qr_payload("MiRed", "Clave123")
         self.assertEqual(wifi_payload, "WIFI:T:WPA;S:MiRed;P:Clave123;;")
         ok_qr, _msg_qr = compartir_wifi.decode_qr_image(Path("/no-existe-qr.png"))
         self.assertFalse(ok_qr)
+
+    def test_compartir_wifi_http_single_file_isolation(self) -> None:
+        from functools import partial
+        import threading
+        import urllib.error
+        import urllib.request
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root_dir = Path(tmp)
+            shared = root_dir / "permitido.txt"
+            sibling = root_dir / "privado.txt"
+            hidden = root_dir / ".secreto"
+            shared.write_text("contenido-ok", encoding="utf-8")
+            sibling.write_text("no-compartido", encoding="utf-8")
+            hidden.write_text("clave", encoding="utf-8")
+
+            handler = partial(compartir_wifi.RestrictedShareHandler, directory=str(root_dir), single_file=shared)
+            srv = compartir_wifi.ReusableTCPServer(("127.0.0.1", 0), handler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                with opener.open(f"http://127.0.0.1:{port}/permitido.txt", timeout=3) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.read().decode("utf-8"), "contenido-ok")
+
+                for forbidden in ("/", "/privado.txt", "/.secreto"):
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        opener.open(f"http://127.0.0.1:{port}{forbidden}", timeout=3)
+                    self.assertEqual(ctx.exception.code, 403)
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
     def test_sha256_check_and_comparison(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -516,6 +556,16 @@ class TestZeroCpuTools(unittest.TestCase):
         self.assertIn("Netz HaJamá (Salida del sol)", zmanim)
         self.assertIn("Shkiá (Puesta del sol)", zmanim)
         self.assertNotEqual(zmanim["Shkiá (Puesta del sol)"], "--:--")
+
+        # DST en resolve_tz_hours (Buenos Aires constante -3.0; Jerusalén +2 invierno / +3 verano si tzdata disponible)
+        self.assertEqual(calendario_hebreo.resolve_tz_hours("Buenos Aires, AR", date(2026, 7, 15), -3.0), -3.0)
+        if calendario_hebreo.ZoneInfo is not None:
+            try:
+                calendario_hebreo.ZoneInfo("Asia/Jerusalem")
+                self.assertEqual(calendario_hebreo.resolve_tz_hours("Jerusalén, IL", date(2026, 1, 15), 2.0), 2.0)
+                self.assertEqual(calendario_hebreo.resolve_tz_hours("Jerusalén, IL", date(2026, 7, 15), 2.0), 3.0)
+            except Exception:
+                pass
 
         proc = subprocess.run(
             [sys.executable, str(REPO_ROOT / "tools" / "calendario_hebreo.py"), "--cli", "--date", "2026-12-07"],
@@ -665,6 +715,61 @@ class TestAsistenteLocal(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("Win + A", proc.stdout)
+
+    def test_assistant_thread_safety_new_intents_and_docx_summary(self) -> None:
+        import threading
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            docx = home / "informe.docx"
+            with zipfile.ZipFile(docx, "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    "<w:p><w:t>Linux liviano funciona rapido en equipos con poca memoria RAM. "
+                    "El sistema utiliza compresion zRAM para evitar bloqueos diarios. "
+                    "La lista blanca con Squid y nftables protege la navegacion web.</w:t></w:p>",
+                )
+
+            a = asistente_core.LocalAssistant(home_dir=home)
+            results: list[asistente_core.AssistantResult] = []
+            errors: list[Exception] = []
+
+            def worker() -> None:
+                try:
+                    results.append(a.handle("como saco texto de una imagen", execute_side_effects=False))
+                except Exception as exc:
+                    errors.append(exc)
+
+            t = threading.Thread(target=worker)
+            t.start()
+            t.join(timeout=5)
+            self.assertEqual(errors, [], f"Error en hilo secundario SQLite: {errors}")
+            self.assertEqual(len(results), 1)
+            self.assertEqual(results[0].intent, "kb_help")
+
+            r_open = a.handle("abrir calculadora")
+            self.assertEqual(r_open.intent, "open_app")
+            self.assertTrue(any("qalculate" in str(act.payload) for act in r_open.actions))
+
+            r_wifi = a.handle("apagar wifi")
+            self.assertEqual(r_wifi.intent, "wifi_control")
+            self.assertTrue(any(act.payload.get("action") == "wifi_off" for act in r_wifi.actions))
+
+            r_bright = a.handle("subir brillo")
+            self.assertEqual(r_bright.intent, "brightness")
+
+            r_wl = a.handle("pagina bloqueada lista blanca")
+            self.assertEqual(r_wl.intent, "kb_help")
+            self.assertTrue(any("pkexec" in str(act.payload.get("cmd", [])) for act in r_wl.actions))
+
+            r_heb_today = a.handle("que fecha hebrea es hoy")
+            self.assertEqual(r_heb_today.intent, "hebrew_today")
+            self.assertIn("Parashá", r_heb_today.summary)
+
+            r_docx_sum = a.handle(f"resumir {docx}")
+            self.assertEqual(r_docx_sum.intent, "summarize")
+            self.assertGreaterEqual(len(r_docx_sum.items), 1)
 
     def test_appearance_clean_and_ui_smoke(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

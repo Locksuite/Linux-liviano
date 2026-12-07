@@ -12,9 +12,10 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import difflib
 import hashlib
+import importlib.util
 import json
 import math
 import operator
@@ -25,6 +26,8 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
+import threading
 import time
 import unicodedata
 from typing import Any
@@ -281,7 +284,7 @@ CURATED_RECIPES: list[dict[str, Any]] = [
             "3. Si un sitio aprobado carga sin fotos o roto, entrá a Bloqueados Recientes, "
             "filtrá por 'Últimos 30 seg' y permití el dominio CDN faltante."
         ),
-        "actions": [("Abrir Gestor de Lista Blanca", "run_cmd", {"cmd": ["whitelist-manager"]})],
+        "actions": [("Abrir Gestor de Lista Blanca", "run_cmd", {"cmd": ["pkexec", "/usr/local/bin/whitelist-manager"]})],
     },
     {
         "id": "wifi_share",
@@ -445,6 +448,31 @@ CURATED_RECIPES: list[dict[str, Any]] = [
         "keywords": "paquetes deb instalar offline apt-offline actualizaciones",
         "body": "Usá Paquetes Sin Internet (.deb) para generar pedidos apt-offline o instalar archivos .deb locales guardados en ~/paquetes-offline/.",
         "actions": [("Abrir Paquetes Offline (.deb)", "run_cmd", {"cmd": ["paquetes-offline"]})],
+    },
+    {
+        "id": "printers_scan",
+        "title": "Configurar impresoras, imprimir a PDF o usar el escáner",
+        "keywords": "impresora imprimir escaner escanear pdf cups simple-scan wifi",
+        "body": (
+            "• Impresoras USB o Wi-Fi: abrí Impresoras (system-config-printer).\n"
+            "• Guardar cualquier documento como PDF: elegí la impresora virtual 'PDF' al imprimir.\n"
+            "• Escanear hojas o fotos: abrí Escáner de Documentos (simple-scan)."
+        ),
+        "actions": [
+            ("Abrir Impresoras", "run_cmd", {"cmd": ["system-config-printer"]}),
+            ("Abrir Escáner", "run_cmd", {"cmd": ["simple-scan"]}),
+        ],
+    },
+    {
+        "id": "passwords_root",
+        "title": "Contraseña de administrador (root) vs bóveda KeePassXC",
+        "keywords": "contrasena password clave root admin administrador keepassxc 2fa",
+        "body": (
+            "• La contraseña secreta de root solo se pide al abrir LockSuite (Lista Blanca), Timeshift o mantenimiento.\n"
+            "• Tu usuario diario no tiene sudo para que nadie pueda saltar el filtro de internet.\n"
+            "• Para guardar tus claves personales y códigos 2FA sin internet usá KeePassXC."
+        ),
+        "actions": [("Abrir KeePassXC", "run_cmd", {"cmd": ["keepassxc"]})],
     },
 ]
 
@@ -618,7 +646,10 @@ def _eval_ast_node(node: ast.AST) -> float:
 def _fmt_number(val: float) -> str:
     if abs(val - round(val)) < 1e-9:
         return f"{int(round(val)):,}".replace(",", ".")
-    return f"{val:,.4f}".rstrip("0").rstrip(".").replace(",", "_")
+    formatted = f"{val:,.4f}".rstrip("0").rstrip(".")
+    int_part, _, dec_part = formatted.partition(".")
+    int_es = int_part.replace(",", ".")
+    return f"{int_es},{dec_part}" if dec_part else int_es
 
 
 def try_calc_or_convert(query: str) -> AssistantResult | None:
@@ -1080,15 +1111,23 @@ def search_files_smart(query: str, home_dir: Path | None = None, now_ts: float |
         desc_parts.append("nombre: " + " ".join(keywords))
     filter_desc = ", ".join(desc_parts) if desc_parts else "todos los archivos"
 
+    actions_search = [
+        ActionButton("Abrir buscador instantáneo FSearch", "run_cmd", {"cmd": ["fsearch"]}),
+        ActionButton("Abrir carpeta en Thunar", "open_folder", {"path": str(folder)}),
+    ]
+    if keywords:
+        kw_phrase = " ".join(keywords)
+        actions_search.insert(
+            0,
+            ActionButton(f"Buscar '{kw_phrase}' dentro de archivos", "prefill_query", {"query": f"busca donde dice {kw_phrase}"}),
+        )
+
     return AssistantResult(
         title=f"Archivos en {folder.name or folder}",
         summary=f"{len(found)} coincidencias ({filter_desc}). Mostrando las {len(items)} más recientes.",
         intent="files_search",
         items=items,
-        actions=[
-            ActionButton("Abrir buscador instantáneo FSearch", "run_cmd", {"cmd": ["fsearch"]}),
-            ActionButton("Abrir carpeta en Thunar", "open_folder", {"path": str(folder)}),
-        ],
+        actions=actions_search,
     )
 
 
@@ -1404,14 +1443,52 @@ def _read_top_processes(limit: int = 5) -> list[tuple[int, str, int]]:
 
 
 def _read_lan_ip() -> str:
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.connect(("192.0.2.1", 80))
-            ip = sock.getsockname()[0]
-            if ip and not ip.startswith("127."):
-                return ip
-    except OSError:
-        pass
+    if shutil.which("ip"):
+        try:
+            proc_rt = subprocess.run(
+                ["ip", "-4", "route", "get", "192.168.1.1"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=2,
+            )
+            tokens = proc_rt.stdout.split()
+            if "src" in tokens:
+                src_ip = tokens[tokens.index("src") + 1]
+                if src_ip and not src_ip.startswith("127."):
+                    return src_ip
+        except (OSError, subprocess.SubprocessError, IndexError):
+            pass
+        try:
+            proc = subprocess.run(
+                ["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=2,
+            )
+            for line in proc.stdout.splitlines():
+                parts = line.split()
+                if "inet" in parts and len(parts) >= 2:
+                    iface = parts[1]
+                    idx = parts.index("inet")
+                    if idx + 1 < len(parts):
+                        cand = parts[idx + 1].split("/", 1)[0]
+                        if cand and not cand.startswith("127.") and not iface.startswith(("docker", "virbr", "veth", "tun", "tap", "br-")):
+                            return cand
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    for probe in ("192.168.1.1", "10.0.0.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect((probe, 80))
+                ip = sock.getsockname()[0]
+                if ip and not ip.startswith("127."):
+                    return ip
+        except OSError:
+            continue
     return "127.0.0.1"
 
 
@@ -1546,12 +1623,51 @@ def apply_panel_autohide(enable: bool) -> tuple[bool, str]:
     return True, "Barra configurada para ocultarse automáticamente." if enable else "Barra dejada fija abajo."
 
 
-def apply_night_light(enable: bool) -> tuple[bool, str]:
+def apply_night_light(enable: bool | str) -> tuple[bool, str]:
     if not shutil.which("redshift"):
         return False, "redshift no está instalado en este equipo."
+    if shutil.which("pkill"):
+        subprocess.run(["pkill", "-x", "redshift"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=2)
+    if enable == "auto":
+        conf = Path.home() / ".config" / "redshift.conf"
+        cmd = ["redshift", "-c", str(conf)] if conf.is_file() else ["redshift"]
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True, "Luz nocturna automática offline reactivada."
     cmd = ["redshift", "-P", "-O", "4300"] if enable else ["redshift", "-x"]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=3)
     return True, "Luz nocturna cálida aplicada (4300 K)." if enable else "Color normal de pantalla restaurado."
+
+
+def _adjust_sysfs_brightness(delta_pct: int) -> tuple[bool, str]:
+    bl_root = Path("/sys/class/backlight")
+    if bl_root.is_dir():
+        for dev in sorted(bl_root.iterdir()):
+            cur_f = dev / "brightness"
+            max_f = dev / "max_brightness"
+            if not (cur_f.is_file() and max_f.is_file()):
+                continue
+            try:
+                cur_v = int(cur_f.read_text(encoding="utf-8").strip())
+                max_v = int(max_f.read_text(encoding="utf-8").strip())
+                if max_v <= 0:
+                    continue
+                step = max(1, int(round(max_v * (abs(delta_pct) / 100.0))))
+                new_v = min(max_v, cur_v + step) if delta_pct > 0 else max(max(1, int(max_v * 0.05)), cur_v - step)
+                cur_f.write_text(str(new_v), encoding="utf-8")
+                pct = int(round((new_v / max_v) * 100))
+                return True, f"Brillo ajustado al {pct}%."
+            except (OSError, ValueError):
+                continue
+    if shutil.which("xbacklight"):
+        arg = f"+{abs(delta_pct)}" if delta_pct > 0 else f"-{abs(delta_pct)}"
+        flag = "-inc" if delta_pct > 0 else "-dec"
+        proc = subprocess.run(["xbacklight", flag, arg.lstrip("+-")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=2)
+        if proc.returncode == 0:
+            return True, "Brillo de pantalla ajustado."
+    if shutil.which("xfce4-power-manager-settings"):
+        subprocess.Popen(["xfce4-power-manager-settings"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True, "Abriendo Configuración de Energía (también podés usar las teclas Fn de brillo)."
+    return False, "Usá las teclas Fn de brillo de tu notebook o Configuración de Energía."
 
 
 def apply_hardware_action(action: str, value: int | None = None) -> tuple[bool, str]:
@@ -1596,6 +1712,11 @@ def apply_hardware_action(action: str, value: int | None = None) -> tuple[bool, 
             subprocess.run(["nmcli", "radio", "wifi", state], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=3)
             return True, f"Wi-Fi {'encendido' if action == 'wifi_on' else 'apagado'}."
         return False, "nmcli no disponible."
+
+    if action == "brightness_up":
+        return _adjust_sysfs_brightness(15)
+    if action == "brightness_down":
+        return _adjust_sysfs_brightness(-15)
 
     return False, "Acción de hardware no reconocida."
 
@@ -1732,6 +1853,11 @@ def summarize_document_file(path: Path) -> AssistantResult:
                 summary="Se necesita pdftotext (poppler-utils) para leer PDFs desde el asistente.",
                 intent="summarize",
             )
+    elif ext in OFFICE_ZIP_EXTS:
+        try:
+            raw_text = _extract_office_zip_text(path)[:200_000]
+        except (OSError, zipfile.BadZipFile) as exc:
+            return AssistantResult(title="Resumir documento", summary=f"No se pudo leer {path.name}: {exc}", intent="summarize")
     else:
         raw_text = path.read_text(encoding="utf-8", errors="replace")[:200_000]
 
@@ -1770,24 +1896,26 @@ class LocalKnowledgeBase:
         if mpath and mpath.is_file():
             self._load_manual_sections(mpath)
 
-        self._conn = sqlite3.connect(":memory:")
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._fts_enabled = False
         try:
-            self._conn.execute(
-                "CREATE VIRTUAL TABLE kb USING fts5(idx UNINDEXED, title, keywords, body)"
-            )
-            for idx, entry in enumerate(self.entries):
+            with self._lock:
                 self._conn.execute(
-                    "INSERT INTO kb (idx, title, keywords, body) VALUES (?, ?, ?, ?)",
-                    (
-                        idx,
-                        normalize_text(entry["title"]),
-                        normalize_text(entry.get("keywords", "")),
-                        normalize_text(entry["body"]),
-                    ),
+                    "CREATE VIRTUAL TABLE kb USING fts5(idx UNINDEXED, title, keywords, body)"
                 )
-            self._fts_enabled = True
-        except sqlite3.OperationalError:
+                for idx, entry in enumerate(self.entries):
+                    self._conn.execute(
+                        "INSERT INTO kb (idx, title, keywords, body) VALUES (?, ?, ?, ?)",
+                        (
+                            idx,
+                            normalize_text(entry["title"]),
+                            normalize_text(entry.get("keywords", "")),
+                            normalize_text(entry["body"]),
+                        ),
+                    )
+                self._fts_enabled = True
+        except (sqlite3.OperationalError, sqlite3.ProgrammingError):
             self._fts_enabled = False
 
     def _load_manual_sections(self, path: Path) -> None:
@@ -1819,13 +1947,14 @@ class LocalKnowledgeBase:
             fts_q = " OR ".join(f'"{t}"*' for t in tokens[:8] if t.isalnum())
             if fts_q:
                 try:
-                    rows = self._conn.execute(
-                        "SELECT idx FROM kb WHERE kb MATCH ? ORDER BY bm25(kb) LIMIT ?",
-                        (fts_q, limit),
-                    ).fetchall()
+                    with self._lock:
+                        rows = self._conn.execute(
+                            "SELECT idx FROM kb WHERE kb MATCH ? ORDER BY bm25(kb) LIMIT ?",
+                            (fts_q, limit),
+                        ).fetchall()
                     if rows:
                         return [self.entries[r[0]] for r in rows]
-                except sqlite3.OperationalError:
+                except (sqlite3.OperationalError, sqlite3.ProgrammingError):
                     pass
 
         # Fallback por puntuación de tokens y keywords
@@ -1842,6 +1971,76 @@ class LocalKnowledgeBase:
 # ---------------------------------------------------------------------------
 # 7. Enrutador principal de intenciones en español
 # ---------------------------------------------------------------------------
+
+APP_LAUNCH_ALIASES: list[tuple[tuple[str, ...], str, list[str], list[list[str]]]] = [
+    (("lista blanca", "locksuite", "whitelist", "paginas permitidas"), "LockSuite — Gestor de Lista Blanca", ["pkexec", "/usr/local/bin/whitelist-manager"], []),
+    (("centro de utilidades", "utilidades", "panel de control", "herramientas"), "Centro de Utilidades", ["centro-utilidades"], []),
+    (("calculadora", "qalculate", "galculator"), "Calculadora Científica (Qalculate!)", ["qalculate-gtk"], [["galculator"]]),
+    (("firefox", "navegador", "internet", "browser"), "Navegador Firefox ESR", ["firefox-esr"], []),
+    (("word", "textmaker", "freeoffice", "documento"), "SoftMaker TextMaker (Word)", ["textmaker24free"], [["freeoffice-textmaker"], ["mousepad"]]),
+    (("excel", "planmaker", "planilla", "gnumeric"), "PlanMaker / Planilla Ligera", ["planmaker24free"], [["freeoffice-planmaker"], ["gnumeric"]]),
+    (("powerpoint", "presentations", "diapositivas"), "SoftMaker Presentations", ["presentations24free"], [["freeoffice-presentations"]]),
+    (("calendario hebreo", "calendario", "zmanim"), "Calendario Hebreo y Zmanim", ["calendario-hebreo"], []),
+    (("impresoras", "impresora"), "Configuración de Impresoras", ["system-config-printer"], []),
+    (("escaner", "escanear", "scanner"), "Escáner de Documentos", ["simple-scan"], []),
+    (("compartir wifi", "qr", "celular", "compartir por wifi"), "Centro Wi-Fi y Códigos QR", ["compartir-wifi"], []),
+    (("discos", "usb", "rescate", "photorec", "timeshift"), "Centro de Rescate y Discos", ["rescate-discos"], []),
+    (("camara", "webcam"), "Probar Cámara Web", ["probar-camara"], []),
+    (("notas", "zim", "cuaderno"), "Cuaderno de Notas Wiki (Zim)", ["zim"], [["mousepad"]]),
+    (("contrasenas", "claves", "keepass", "keepassxc", "2fa"), "Gestor de Contraseñas KeePassXC", ["keepassxc"], []),
+    (("archivos", "explorador", "thunar", "carpetas"), "Explorador de Archivos (Thunar)", ["thunar"], []),
+    (("estado del sistema", "estado", "sistema", "smart"), "Estado del Sistema", ["estado-sistema"], []),
+    (("terminal", "consola"), "Terminal XFCE", ["xfce4-terminal"], []),
+    (("administrador de tareas", "tareas"), "Administrador de Tareas", ["xfce4-taskmanager"], []),
+]
+
+
+def _load_hebrew_calendar_module():
+    if "calendario_hebreo" in sys.modules:
+        return sys.modules["calendario_hebreo"]
+    candidates = [
+        Path(__file__).resolve().parent / "calendario_hebreo.py",
+        Path("/usr/local/bin/calendario-hebreo"),
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                spec = importlib.util.spec_from_file_location("calendario_hebreo_dyn", str(cand))
+                if spec and spec.loader:
+                    mod = importlib.util.module_from_spec(spec)
+                    sys.modules[spec.name] = mod
+                    spec.loader.exec_module(mod)
+                    return mod
+            except Exception:
+                continue
+    return None
+
+
+def _get_today_hebrew_summary() -> tuple[str, list[dict[str, Any]]] | None:
+    mod = _load_hebrew_calendar_module()
+    if mod is None:
+        return None
+    today = date.today()
+    hd = mod.gregorian_to_hebrew(today)
+    parasha = mod.get_parasha_for_shabbat(today)
+    hols = mod.get_jewish_holidays(today)
+    cname, lat, lon, tz_std, c_mins = mod.detect_default_coords()
+    tz = mod.resolve_tz_hours(cname, today, tz_std)
+    zmanim = dict(mod.compute_zmanim_list(today, lat=lat, lon=lon, tz_hours=tz, candle_mins=c_mins))
+    netz = zmanim.get("Netz HaJamá (Salida del sol)", "--:--")
+    shkia = zmanim.get("Shkiá (Puesta del sol)", "--:--")
+    tzeit = zmanim.get("Tzeit HaKojavim (Salida estrellas)", "--:--")
+    summary = (
+        f"Hoy ({today.strftime('%d/%m/%Y')}): {hd.format_es()} ({hd.format_he()}) · "
+        f"Parashá: {parasha} · Shkiá ({cname}): {shkia}"
+    )
+    items = [
+        {"title": f"Fecha hebrea: {hd.format_es()}", "subtitle": hd.format_he()},
+        {"title": f"Parashá de la semana: {parasha}", "subtitle": " · ".join(hols) if hols else "Día regular"},
+        {"title": f"Zmanim ({cname})", "subtitle": f"Netz: {netz}  |  Shkiá: {shkia}  |  Tzeit: {tzeit}"},
+    ]
+    return summary, items
+
 
 class LocalAssistant:
     """Agente offline determinístico de ~0 MB en reposo."""
@@ -1903,7 +2102,7 @@ class LocalAssistant:
 
         # 4. Resumen de archivo
         if fuzzy_has_any(tokens, norm, ("resumi", "resumir", "resumen")):
-            m_path = re.search(r"((?:~/|/|[A-Za-z]:[/\\])[^\n]+?\.[A-Za-z0-9]{2,5}|[^\s]+?\.(?:pdf|txt|md|csv|log))\b", raw, flags=re.IGNORECASE)
+            m_path = re.search(r"((?:~/|/|[A-Za-z]:[/\\])[^\n]+?\.[A-Za-z0-9]{2,5}|[^\s]+?\.(?:pdf|txt|md|csv|log|docx|odt|epub))\b", raw, flags=re.IGNORECASE)
             if m_path:
                 cand_str = m_path.group(1).strip("\"' ")
                 target = Path(cand_str)
@@ -1913,7 +2112,7 @@ class LocalAssistant:
                     target = self.home_dir / cand_str
                 return summarize_document_file(target)
             return AssistantResult(
-                title="Resumir un documento (TXT, MD o PDF)",
+                title="Resumir un documento (TXT, MD, Word/ODT o PDF)",
                 summary="Elegí un documento desde tu carpeta personal para generar un resumen extractivo 100% offline.",
                 intent="summarize_prompt",
                 actions=[ActionButton("Elegir documento para resumir", "summarize_file", {})],
@@ -2130,6 +2329,33 @@ class LocalAssistant:
                 ],
             )
 
+        if ("wifi" in tokens or "wi-fi" in norm) and any(
+            w in tokens for w in ("apagar", "apaga", "desactivar", "desactiva", "prender", "prende", "activar", "activa", "encender", "enciende", "conectar", "red", "redes")
+        ) and not any(w in tokens for w in ("compartir", "qr", "archivo", "archivos")):
+            return AssistantResult(
+                title="Control de Wi-Fi y Redes",
+                summary="Encendé/apagá la antena Wi-Fi para ahorrar batería o abrí el gestor de conexiones.",
+                intent="wifi_control",
+                actions=[
+                    ActionButton("Encender Wi-Fi", "hardware_action", {"action": "wifi_on"}),
+                    ActionButton("Apagar Wi-Fi", "hardware_action", {"action": "wifi_off"}),
+                    ActionButton("Configurar redes Wi-Fi", "run_cmd", {"cmd": ["nm-connection-editor"]}),
+                    ActionButton("Compartir por Wi-Fi (QR)", "run_cmd", {"cmd": ["compartir-wifi"]}),
+                ],
+            )
+
+        if "brillo" in tokens or "luminosidad" in tokens:
+            return AssistantResult(
+                title="Brillo de pantalla",
+                summary="Ajustá el brillo rápido para ahorrar batería o cuidar la vista.",
+                intent="brightness",
+                actions=[
+                    ActionButton("Subir brillo +15%", "hardware_action", {"action": "brightness_up"}),
+                    ActionButton("Bajar brillo -15%", "hardware_action", {"action": "brightness_down"}),
+                    ActionButton("Configuración de Energía", "run_cmd", {"cmd": ["xfce4-power-manager-settings"]}),
+                ],
+            )
+
         if any(w in tokens for w in ("proyector", "monitor", "pantalla externa", "hdmi")):
             return AssistantResult(
                 title="Proyector o segundo monitor",
@@ -2137,6 +2363,38 @@ class LocalAssistant:
                 intent="display",
                 actions=[ActionButton("Abrir ARandR (pantallas)", "run_cmd", {"cmd": ["arandr"]})],
             )
+
+        # Lanzador natural ("abrir calculadora", "abrir lista blanca", etc.)
+        m_open = re.match(r"^(?:abri|abrir|abre|ejecuta|ejecutar|inicia|iniciar|lanza|lanzar)\s+(.+)$", norm)
+        if m_open:
+            target_app = m_open.group(1).strip()
+            for aliases, label, cmd, alts in APP_LAUNCH_ALIASES:
+                if any(al in target_app for al in aliases):
+                    return AssistantResult(
+                        title=f"Abrir {label}",
+                        summary=f"Listo para abrir {label} (0 MB en reposo hasta que lo inicies).",
+                        intent="open_app",
+                        actions=[
+                            ActionButton(
+                                f"Abrir {label}",
+                                "run_cmd",
+                                {"cmd": cmd, **({"alts": alts} if alts else {})},
+                            )
+                        ],
+                    )
+
+        # Fecha hebrea / hoy (sin interceptar consultas generales de shabat/zmanim que van por KB)
+        if re.search(r"\b(?:que fecha hebrea|fecha hebrea hoy|fecha de hoy|que dia es hoy)\b", norm):
+            heb_live = _get_today_hebrew_summary()
+            if heb_live is not None:
+                heb_sum, heb_items = heb_live
+                return AssistantResult(
+                    title="Fecha de hoy y Calendario Hebreo",
+                    summary=heb_sum,
+                    intent="hebrew_today",
+                    items=heb_items,
+                    actions=[ActionButton("Abrir Calendario Hebreo y Zmanim", "run_cmd", {"cmd": ["calendario-hebreo"]})],
+                )
 
         # 10. Atajos de teclado explícitos
         if fuzzy_has_any(tokens, norm, ("atajo", "atajos", "teclas", "teclado", "shortcuts")):
@@ -2196,6 +2454,11 @@ class LocalAssistant:
         kb_hits = self.kb.search(raw, limit=4)
         if kb_hits:
             top = kb_hits[0]
+            summary_txt = top["body"]
+            if top.get("id") == "hebrew_zmanim":
+                heb_live = _get_today_hebrew_summary()
+                if heb_live is not None:
+                    summary_txt = f"{heb_live[0]}\n\n{summary_txt}"
             actions = [
                 ActionButton(label, kind, payload)
                 for label, kind, payload in top.get("actions", [])
@@ -2211,7 +2474,7 @@ class LocalAssistant:
             ]
             return AssistantResult(
                 title=top["title"],
-                summary=top["body"],
+                summary=summary_txt,
                 intent="kb_help",
                 items=items,
                 actions=actions,

@@ -297,7 +297,10 @@ class WhitelistManagerApp:
         self.current_view = "Estado"
         self.expanded_packs: set[str] = set()
         self.cleared_before_ts: float = 0.0
+        self._denied_raw_entries = []
         self.denied_entries_cache = []
+        self._pack_search_after: str | None = None
+        self._denied_filter_after: str | None = None
 
         self.nav_buttons: dict[str, tk.Button] = {}
         self.views: dict[str, tk.Widget] = {}
@@ -670,7 +673,7 @@ class WhitelistManagerApp:
         search_card.pack(fill=tk.X, pady=(0, 12))
         tk.Label(search_inner, text="🔍", bg=BG_CARD, fg=FG_SUBTLE, font=(FONT_FAMILY, 10)).pack(side=tk.LEFT, padx=(0, 6))
         self.pack_search_var = tk.StringVar()
-        self.pack_search_var.trace_add("write", lambda *_a: self._render_packs_list())
+        self.pack_search_var.trace_add("write", lambda *_a: self._schedule_pack_filter())
         search_entry = tk.Entry(
             search_inner,
             textvariable=self.pack_search_var,
@@ -875,17 +878,34 @@ class WhitelistManagerApp:
                     tk.Label(drow, text=dom, bg=bg, fg="#1E293B", font=(MONO_FAMILY, 9), anchor="w").pack(
                         side=tk.LEFT, fill=tk.X, expand=True
                     )
-                    tk.Button(
-                        drow,
-                        text="✕",
-                        bg=BG_ERR,
-                        fg="#EF4444",
-                        bd=0,
-                        width=3,
-                        font=(FONT_FAMILY, 8, "bold"),
-                        cursor="hand2",
-                        command=lambda d=dom, pk=pack_key, b=pack.blocks: self._on_remove_domain(d, pk, b),
-                    ).pack(side=tk.RIGHT)
+                    if not (pack.built_in and pack.blocks):
+                        tk.Button(
+                            drow,
+                            text="✕",
+                            bg=BG_ERR,
+                            fg="#EF4444",
+                            bd=0,
+                            width=3,
+                            font=(FONT_FAMILY, 8, "bold"),
+                            cursor="hand2",
+                            command=lambda d=dom, pk=pack_key, b=pack.blocks: self._on_remove_domain(d, pk, b),
+                        ).pack(side=tk.RIGHT)
+
+    def _schedule_pack_filter(self) -> None:
+        if self._pack_search_after is not None:
+            try:
+                self.root.after_cancel(self._pack_search_after)
+            except tk.TclError:
+                pass
+        self._pack_search_after = self.root.after(120, self._render_packs_list)
+
+    def _schedule_denied_filter(self) -> None:
+        if self._denied_filter_after is not None:
+            try:
+                self.root.after_cancel(self._denied_filter_after)
+            except tk.TclError:
+                pass
+        self._denied_filter_after = self.root.after(120, self._render_denied_table)
 
     def _toggle_pack_expand(self, pack_key: str) -> None:
         if pack_key in self.expanded_packs:
@@ -930,7 +950,7 @@ class WhitelistManagerApp:
 
         tk.Label(bar, text="Filtrar:", bg=BG_APP, fg=FG_TEXT, font=(FONT_FAMILY, 9)).pack(side=tk.LEFT, padx=(0, 6))
         self.denied_filter_var = tk.StringVar()
-        self.denied_filter_var.trace_add("write", lambda *_a: self.refresh_denied_logs())
+        self.denied_filter_var.trace_add("write", lambda *_a: self._schedule_denied_filter())
         ttk.Entry(bar, textvariable=self.denied_filter_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 10))
 
         tk.Label(bar, text="Ventana:", bg=BG_APP, fg=FG_TEXT, font=(FONT_FAMILY, 9)).pack(side=tk.LEFT, padx=(0, 4))
@@ -949,7 +969,7 @@ class WhitelistManagerApp:
             width=15,
         )
         win_combo.pack(side=tk.LEFT, padx=(0, 8))
-        win_combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh_denied_logs())
+        win_combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh_denied_logs(reload_disk=True))
 
         tk.Button(
             bar,
@@ -963,7 +983,7 @@ class WhitelistManagerApp:
             pady=4,
             font=(FONT_FAMILY, 9),
             cursor="hand2",
-            command=self.refresh_denied_logs,
+            command=lambda: self.refresh_denied_logs(reload_disk=True),
         ).pack(side=tk.RIGHT)
 
         card, inner = _make_card(frame, padx=0, pady=0)
@@ -973,20 +993,23 @@ class WhitelistManagerApp:
 
     def _clear_recent_view(self) -> None:
         self.cleared_before_ts = datetime.now().timestamp()
-        self.refresh_denied_logs()
+        self._render_denied_table()
         self.status_var.set("Vista de bloqueados recientes limpiada. Solo se mostrarán nuevos intentos.")
 
-    def refresh_denied_logs(self) -> None:
+    def refresh_denied_logs(self, reload_disk: bool = True) -> None:
+        if reload_disk or not self._denied_raw_entries:
+            since_sec = self.denied_window_map.get(self.denied_window_var.get())
+            self._denied_raw_entries = parse_squid_denied_log(self.access_log_path, since_seconds=since_sec)
+        self._render_denied_table()
+
+    def _render_denied_table(self) -> None:
         for child in self.denied_scroll.inner.winfo_children():
             child.destroy()
 
         needle = self.denied_filter_var.get().strip().lower()
-        since_sec = self.denied_window_map.get(self.denied_window_var.get())
-        raw_entries = parse_squid_denied_log(self.access_log_path, since_seconds=since_sec)
-
         entries = [
             e
-            for e in raw_entries
+            for e in self._denied_raw_entries
             if e.last_timestamp >= self.cleared_before_ts and (not needle or needle in e.domain)
         ]
         self.denied_entries_cache = entries
@@ -1513,7 +1536,10 @@ class WhitelistManagerApp:
             if added:
                 added_count += 1
 
-        self._persist_and_apply(f"Importados {added_count} dominios a '{CUSTOM_PACK_NAME}'")
+        if added_count > 0:
+            self._persist_and_apply(f"Importados {added_count} dominios a '{CUSTOM_PACK_NAME}'")
+        else:
+            messagebox.showinfo("Sin cambios", "No se encontraron dominios nuevos para importar.", parent=self.root)
         if invalid:
             messagebox.showwarning(
                 "Líneas omitidas",
@@ -1524,8 +1550,7 @@ class WhitelistManagerApp:
     def restore_factory(self) -> None:
         ok = messagebox.askyesno(
             "Restaurar paquetes de fábrica",
-            "Se restaurarán los paquetes preconfigurados a su estado original.\n"
-            "¿Querés conservar tus paquetes personalizados?",
+            "Se restaurarán los paquetes preconfigurados a su estado original (tus paquetes personalizados se conservarán).\n\n¿Continuar?",
             parent=self.root,
         )
         if not ok:

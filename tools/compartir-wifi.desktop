@@ -7,5 +7,5 @@ Exec=/usr/local/bin/compartir-wifi
 Icon=network-wireless
 Terminal=false
 Categories=Network;Utility;
-StartupNotify=true
+StartupNotify=false
 Keywords=wifi;qr;compartir;lan;http;

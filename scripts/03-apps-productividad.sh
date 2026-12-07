@@ -108,7 +108,7 @@ find_desktop_basename() {
 configure_desktop_integrations() {
     local home_dir="$1"
 
-    local pdf_desk img_desk vid_desk txt_desk epub_desk
+    local pdf_desk img_desk vid_desk txt_desk epub_desk arch_desk gnum_desk
     tm_desk="$(find_desktop_basename '*textmaker*.desktop')"
     pm_desk="$(find_desktop_basename '*planmaker*.desktop')"
     pr_desk="$(find_desktop_basename '*presentations*.desktop')"
@@ -116,36 +116,42 @@ configure_desktop_integrations() {
     img_desk="$(find_desktop_basename '*viewnior*.desktop')"
     vid_desk="$(find_desktop_basename '*celluloid*.desktop')"
     txt_desk="$(find_desktop_basename '*mousepad*.desktop')"
+    arch_desk="$(find_desktop_basename '*xarchiver*.desktop')"
+    gnum_desk="$(find_desktop_basename '*gnumeric*.desktop')"
     epub_desk="$(find_desktop_basename '*fbreader*.desktop')"
     if [[ -z "$epub_desk" ]]; then
         epub_desk="$(find_desktop_basename '*mupdf*.desktop')"
     fi
 
-    # Refrescar lanzadores en barra inferior XFCE
-    local panel_dir="${home_dir}/.config/xfce4/panel"
-    mkdir -p "${panel_dir}/launcher-2" "${panel_dir}/launcher-3" "${panel_dir}/launcher-4"
-    [[ -f /usr/share/applications/thunar.desktop ]] && cp -f /usr/share/applications/thunar.desktop "${panel_dir}/launcher-2/thunar.desktop"
-    [[ -f /usr/share/applications/firefox-esr.desktop ]] && cp -f /usr/share/applications/firefox-esr.desktop "${panel_dir}/launcher-3/firefox-esr.desktop"
+    # Refrescar lanzadores en barra inferior XFCE (usuario actual y /etc/skel)
+    local panel_dir
+    for panel_dir in "${home_dir}/.config/xfce4/panel" "/etc/skel/.config/xfce4/panel"; do
+        mkdir -p "${panel_dir}/launcher-2" "${panel_dir}/launcher-3" "${panel_dir}/launcher-4"
+        [[ -f /usr/share/applications/thunar.desktop ]] && cp -f /usr/share/applications/thunar.desktop "${panel_dir}/launcher-2/thunar.desktop"
+        [[ -f /usr/share/applications/firefox-esr.desktop ]] && cp -f /usr/share/applications/firefox-esr.desktop "${panel_dir}/launcher-3/firefox-esr.desktop"
 
-    if [[ -n "$tm_desk" && -f "/usr/share/applications/${tm_desk}" ]]; then
-        cp -f "/usr/share/applications/${tm_desk}" "${panel_dir}/launcher-4/${tm_desk}"
-        local panel_xml="${home_dir}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
-        if [[ -f "$panel_xml" && "$tm_desk" != "freeoffice-textmaker.desktop" ]]; then
-            sed -i "s/freeoffice-textmaker\\.desktop/${tm_desk}/g" "$panel_xml"
+        if [[ -n "$tm_desk" && -f "/usr/share/applications/${tm_desk}" ]]; then
+            cp -f "/usr/share/applications/${tm_desk}" "${panel_dir}/launcher-4/${tm_desk}"
+            local panel_xml
+            panel_xml="$(dirname "$panel_dir")/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+            if [[ -f "$panel_xml" && "$tm_desk" != "freeoffice-textmaker.desktop" ]]; then
+                sed -i "s/freeoffice-textmaker\\.desktop/${tm_desk}/g" "$panel_xml"
+            fi
         fi
-    fi
+    done
 
     # Asociaciones MIME predeterminadas
     mkdir -p "${home_dir}/.config"
     local mime_file="${home_dir}/.config/mimeapps.list"
     python3 - "$mime_file" "${tm_desk:-}" "${pm_desk:-}" "${pr_desk:-}" \
-        "${pdf_desk:-}" "${img_desk:-}" "${vid_desk:-}" "${txt_desk:-}" "${epub_desk:-}" <<'PYEOF'
+        "${pdf_desk:-}" "${img_desk:-}" "${vid_desk:-}" "${txt_desk:-}" "${epub_desk:-}" \
+        "${arch_desk:-}" "${gnum_desk:-}" <<'PYEOF'
 import configparser
 import sys
 from pathlib import Path
 
 mime_path = Path(sys.argv[1])
-tm, pm, pr, pdf, img, vid, txt, epub = sys.argv[2:10]
+tm, pm, pr, pdf, img, vid, txt, epub, arch, gnum = sys.argv[2:12]
 
 cfg = configparser.ConfigParser(interpolation=None)
 cfg.optionxform = str
@@ -155,6 +161,10 @@ if mime_path.exists():
 if "Default Applications" not in cfg:
     cfg["Default Applications"] = {}
 d = cfg["Default Applications"]
+
+for m in ("x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml"):
+    d[m] = "firefox-esr.desktop"
+d["inode/directory"] = "thunar.desktop"
 
 if tm:
     for m in (
@@ -167,8 +177,11 @@ if pm:
     for m in (
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.ms-excel",
+        "text/csv",
     ):
         d[m] = pm
+elif gnum:
+    d["text/csv"] = gnum
 if pr:
     for m in (
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -184,8 +197,17 @@ if img:
     for m in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp"):
         d[m] = img
 if vid:
-    for m in ("video/mp4", "video/x-matroska", "video/webm", "video/avi"):
+    for m in (
+        "video/mp4", "video/x-matroska", "video/webm", "video/avi",
+        "audio/mpeg", "audio/ogg", "audio/flac", "audio/wav", "audio/mp4",
+    ):
         d[m] = vid
+if arch:
+    for m in (
+        "application/zip", "application/x-7z-compressed", "application/x-rar",
+        "application/vnd.rar", "application/x-tar", "application/gzip",
+    ):
+        d[m] = arch
 if txt:
     for m in ("text/plain", "text/markdown"):
         d[m] = txt

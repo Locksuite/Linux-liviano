@@ -61,13 +61,34 @@ cmd_pdf_comprimir() {
     for f in "$@"; do
         [[ -f "$f" ]] || continue
         local out_file before_kb after_kb
-        out_file="$(unique_path "${f%.pdf}_liviano.pdf")"
+        out_file="$(unique_path "${f%.[pP][dD][fF]}_liviano.pdf")"
         before_kb=$(( $(stat -c '%s' "$f") / 1024 ))
         gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
             -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$out_file" "$f"
         after_kb=$(( $(stat -c '%s' "$out_file") / 1024 ))
         notify_user "PDF comprimido" "$(basename "$out_file"): ${before_kb} KB -> ${after_kb} KB"
     done
+}
+
+detect_ocr_langs() {
+    if ! command -v tesseract >/dev/null 2>&1; then
+        printf 'spa+eng'
+        return 0
+    fi
+    local available chosen=()
+    available="$(tesseract --list-langs 2>/dev/null | tail -n +2 || true)"
+    for lang in spa eng heb; do
+        if printf '%s\n' "$available" | grep -qx "$lang"; then
+            chosen+=("$lang")
+        fi
+    done
+    if [[ "${#chosen[@]}" -eq 0 ]]; then
+        printf 'eng'
+        return 0
+    fi
+    local joined
+    printf -v joined '+%s' "${chosen[@]}"
+    printf '%s' "${joined#+}"
 }
 
 cmd_pdf_ocr() {
@@ -78,12 +99,14 @@ cmd_pdf_ocr() {
         notify_user "Hacer PDF buscable" "Falta instalar ocrmypdf."
         exit 1
     fi
+    local langs
+    langs="$(detect_ocr_langs)"
     for f in "$@"; do
         [[ -f "$f" ]] || continue
         local out_file
-        out_file="$(unique_path "${f%.pdf}_buscable.pdf")"
-        notify_user "OCR en curso" "Agregando texto buscable a $(basename "$f")..."
-        ocrmypdf -l spa+eng --skip-text "$f" "$out_file" >/dev/null 2>&1 || true
+        out_file="$(unique_path "${f%.[pP][dD][fF]}_buscable.pdf")"
+        notify_user "OCR en curso" "Agregando texto buscable (${langs}) a $(basename "$f")..."
+        ocrmypdf -l "$langs" --skip-text "$f" "$out_file" >/dev/null 2>&1 || true
         if [[ -s "$out_file" ]]; then
             notify_user "PDF buscable listo" "Guardado en: $(basename "$out_file")"
         else

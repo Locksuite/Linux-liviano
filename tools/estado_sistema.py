@@ -139,6 +139,21 @@ def read_batteries() -> list[tuple[str, str, str]]:
 def detect_lan_ip() -> str:
     if shutil.which("ip"):
         try:
+            proc_rt = subprocess.run(
+                ["ip", "-4", "route", "get", "192.168.1.1"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=2,
+            )
+            tokens = proc_rt.stdout.split()
+            if "src" in tokens:
+                src_ip = tokens[tokens.index("src") + 1]
+                if src_ip and not src_ip.startswith("127."):
+                    return src_ip
+        except (OSError, subprocess.SubprocessError, IndexError):
+            pass
+        try:
             proc = subprocess.run(
                 ["ip", "-4", "-o", "addr", "show", "scope", "global"],
                 capture_output=True,
@@ -148,21 +163,27 @@ def detect_lan_ip() -> str:
             )
             for line in proc.stdout.splitlines():
                 parts = line.split()
-                if "inet" in parts:
+                if "inet" in parts and len(parts) >= 2:
+                    iface = parts[1]
                     idx = parts.index("inet")
                     if idx + 1 < len(parts):
-                        ip_cidr = parts[idx + 1]
-                        return ip_cidr.split("/", 1)[0]
+                        cand = parts[idx + 1].split("/", 1)[0]
+                        if not cand.startswith("127.") and not iface.startswith(("docker", "virbr", "veth", "tun", "tap", "br-")):
+                            return cand
         except (OSError, subprocess.SubprocessError):
             pass
 
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.settimeout(0.2)
-            sock.connect(("192.168.1.1", 80))
-            return str(sock.getsockname()[0])
-    except OSError:
-        return "127.0.0.1"
+    for probe in ("192.168.1.1", "10.0.0.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect((probe, 80))
+                cand = str(sock.getsockname()[0])
+                if cand and not cand.startswith("127."):
+                    return cand
+        except OSError:
+            continue
+    return "127.0.0.1"
 
 
 def check_services() -> list[tuple[str, str, str]]:
@@ -487,7 +508,7 @@ def launch_gui() -> int:
         for c in cmds:
             if shutil.which(c):
                 if c == "ncdu" and shutil.which("xfce4-terminal"):
-                    subprocess.Popen(["xfce4-terminal", "-e", f"ncdu {Path.home()}"], start_new_session=True)
+                    subprocess.Popen(["xfce4-terminal", "-x", "ncdu", str(Path.home())], start_new_session=True)
                 else:
                     subprocess.Popen([c], start_new_session=True)
                 status_var.set(f"Abriendo {c}...")

@@ -57,11 +57,11 @@ def _norm(s: str) -> str:
 def format_size(num: int) -> str:
     if num < 1024:
         return f"{num} B"
+    val = float(num)
     for unit in ("KB", "MB", "GB"):
-        val = num / 1024.0
+        val /= 1024.0
         if val < 1024.0 or unit == "GB":
             return f"{val:.1f} {unit}"
-        num = int(val)
     return f"{num} B"
 
 

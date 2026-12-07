@@ -7,5 +7,5 @@ Exec=/usr/local/bin/estado-sistema
 Icon=utilities-system-monitor
 Terminal=false
 Categories=System;Monitor;Utility;
-StartupNotify=true
+StartupNotify=false
 Keywords=ram;zram;sftp;ip;servicios;temperatura;

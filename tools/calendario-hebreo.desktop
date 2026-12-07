@@ -7,5 +7,5 @@ Exec=/usr/local/bin/calendario-hebreo
 Icon=x-office-calendar
 Terminal=false
 Categories=Utility;Office;Calendar;
-StartupNotify=true
+StartupNotify=false
 Keywords=calendario;hebreo;zmanim;shabat;parasha;hebcal;hdate;velas;

@@ -7,5 +7,5 @@ Exec=/usr/local/bin/paquetes-offline
 Icon=system-software-install
 Terminal=false
 Categories=System;Settings;
-StartupNotify=true
+StartupNotify=false
 Keywords=deb;apt-offline;paquetes;offline;instalar;usb;

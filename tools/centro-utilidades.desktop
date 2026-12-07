@@ -7,5 +7,5 @@ Exec=/usr/local/bin/centro-utilidades
 Icon=preferences-system
 Terminal=false
 Categories=System;Settings;Utility;
-StartupNotify=true
+StartupNotify=false
 Keywords=panel;control;utilidades;herramientas;windows;centro;

@@ -55,7 +55,9 @@ configure_squid() {
 
     backup_file /etc/squid/squid.conf
     install_file "${REPO_ROOT}/config/squid.conf" /etc/squid/squid.conf 0644
-    install_file "${REPO_ROOT}/config/squid-logrotate.conf" /etc/logrotate.d/squid-whitelist 0644
+    backup_file /etc/logrotate.d/squid
+    rm -f /etc/logrotate.d/squid-whitelist
+    install_file "${REPO_ROOT}/config/squid-logrotate.conf" /etc/logrotate.d/squid 0644
 
     log_info "Validando sintaxis de Squid..."
     squid -k parse

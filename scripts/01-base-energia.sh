@@ -152,7 +152,7 @@ main() {
     apt_install \
         curl wget ca-certificates gnupg zstd jq \
         systemd-zram-generator earlyoom tlp smartmontools \
-        unattended-upgrades apt-listchanges systemd-timesyncd \
+        unattended-upgrades systemd-timesyncd \
         firmware-linux-free
 
     install_microcode_and_firmware

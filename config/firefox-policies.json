@@ -15,10 +15,13 @@
     "DisableTelemetry": true,
     "DisablePocket": true,
     "DisableFirefoxStudies": true,
+    "DisableFirefoxAccounts": true,
+    "BlockAboutConfig": true,
+    "DisplayBookmarksToolbar": "always",
     "NetworkPrediction": false,
     "DontCheckDefaultBrowser": true,
     "FirefoxHome": {
-      "Search": true,
+      "Search": false,
       "TopSites": false,
       "SponsoredTopSites": false,
       "Highlights": false,
@@ -27,6 +30,39 @@
       "Snippets": false,
       "Locked": true
     },
+    "ManagedBookmarks": [
+      {
+        "toplevel_name": "Sitios Permitidos"
+      },
+      {
+        "name": "Gmail",
+        "url": "https://mail.google.com/mail/"
+      },
+      {
+        "name": "Google Chat",
+        "url": "https://chat.google.com/u/0/"
+      },
+      {
+        "name": "Google Drive",
+        "url": "https://drive.google.com/drive/my-drive"
+      },
+      {
+        "name": "Google Fotos",
+        "url": "https://photos.google.com/login"
+      },
+      {
+        "name": "Prog",
+        "url": "https://www.prog.co.il/"
+      },
+      {
+        "name": "Mitmachim",
+        "url": "https://mitmachim.top/"
+      },
+      {
+        "name": "Mercado Pago",
+        "url": "https://www.mercadopago.com.ar/"
+      }
+    ],
     "UserMessaging": {
       "WhatsNew": false,
       "ExtensionRecommendations": false,
@@ -37,6 +73,9 @@
       "Locked": true
     },
     "ExtensionSettings": {
+      "*": {
+        "installation_mode": "blocked"
+      },
       "uBlock0@raymondhill.net": {
         "installation_mode": "force_installed",
         "install_url": "file:///usr/local/share/firefox-extensions/ublock-origin.xpi"

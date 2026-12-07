@@ -106,14 +106,24 @@ def _open_with_desktop(path_str: str) -> None:
         subprocess.Popen(["thunar", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def _run_safe_command(cmd: list[str]) -> tuple[bool, str]:
-    if not cmd:
-        return False, "Comando vacío."
-    exe = shutil.which(cmd[0])
-    if not exe:
-        return False, f"No se encontró '{cmd[0]}' en este entorno."
-    subprocess.Popen([exe, *cmd[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return True, f"Abriendo {cmd[0]}..."
+def _run_safe_command(cmd: list[str], alts: list[list[str]] | None = None) -> tuple[bool, str]:
+    candidates = [cmd, *(alts or [])]
+    for cand in candidates:
+        if not cand:
+            continue
+        if cand[0] == "pkexec" and len(cand) > 1:
+            pkexec_bin = shutil.which("pkexec")
+            target_ok = Path(cand[1]).exists() or bool(shutil.which(cand[1]))
+            if pkexec_bin and target_ok:
+                subprocess.Popen([pkexec_bin, *cand[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                return True, f"Abriendo {Path(cand[1]).name} (pide clave root)..."
+            continue
+        exe = shutil.which(cand[0])
+        if exe:
+            subprocess.Popen([exe, *cand[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return True, f"Abriendo {cand[0]}..."
+    first_name = cmd[0] if cmd else "aplicación"
+    return False, f"No se encontró '{first_name}' en este entorno."
 
 
 class AssistantWindow:
@@ -423,7 +433,7 @@ class AssistantWindow:
             return
 
         if kind == "run_cmd":
-            ok, msg = _run_safe_command(list(payload.get("cmd", [])))
+            ok, msg = _run_safe_command(list(payload.get("cmd", [])), payload.get("alts"))
             self.status_var.set(msg)
             if not ok:
                 messagebox.showwarning("Asistente Local", msg, parent=self.root)
@@ -486,21 +496,25 @@ class AssistantWindow:
         if kind == "set_theme":
             _ok, msg = asistente_core.apply_xfce_theme(bool(payload.get("dark", True)))
             self.status_var.set(msg)
+            self.res_summary.configure(text=f"✓ {msg}")
             return
 
         if kind == "set_text_scale":
             _ok, msg = asistente_core.apply_xfce_text_scale(str(payload.get("mode", "normal")))
             self.status_var.set(msg)
+            self.res_summary.configure(text=f"✓ {msg}")
             return
 
         if kind == "set_panel_autohide":
             _ok, msg = asistente_core.apply_panel_autohide(bool(payload.get("enable", False)))
             self.status_var.set(msg)
+            self.res_summary.configure(text=f"✓ {msg}")
             return
 
         if kind == "toggle_night_light":
             _ok, msg = asistente_core.apply_night_light(bool(payload.get("enable", True)))
             self.status_var.set(msg)
+            self.res_summary.configure(text=f"✓ {msg}")
             return
 
         if kind == "hardware_action":
@@ -509,13 +523,14 @@ class AssistantWindow:
                 payload.get("value"),
             )
             self.status_var.set(msg)
+            self.res_summary.configure(text=f"✓ {msg}")
             return
 
         if kind == "summarize_file":
             chosen = filedialog.askopenfilename(
-                title="Elegir documento para resumir (TXT, MD o PDF)",
+                title="Elegir documento para resumir (TXT, MD, Word/ODT o PDF)",
                 initialdir=str(Path.home()),
-                filetypes=[("Documentos", "*.pdf *.txt *.md *.csv *.log"), ("Todos", "*.*")],
+                filetypes=[("Documentos", "*.pdf *.docx *.odt *.epub *.txt *.md *.csv *.log"), ("Todos", "*.*")],
                 parent=self.root,
             )
             if chosen:

@@ -149,6 +149,8 @@ assert data["Proxy"]["Locked"] is True
 assert data["Proxy"]["HTTPProxy"] == "127.0.0.1:3128"
 assert data["DNSOverHTTPS"]["Enabled"] is False
 assert data["DNSOverHTTPS"]["Locked"] is True
+assert data.get("BlockAboutConfig") is True
+assert data["ExtensionSettings"]["*"]["installation_mode"] == "blocked"
 for ext_id in ("uBlock0@raymondhill.net", "{c2c003ee-bd69-42a2-b0e9-6f34222cb046}"):
     url = data["ExtensionSettings"][ext_id]["install_url"]
     if url.startswith("file://"):
@@ -233,10 +235,16 @@ else
     warn "No hay gateway predeterminado en tabla de rutas para probar ping LAN"
 fi
 
-if sshd -T 2>/dev/null | grep -qi '^permitrootlogin no$' && sshd -T 2>/dev/null | grep -qi "^allowusers .*\\b${TARGET_USER}\\b"; then
-    pass "sshd restringido: PermitRootLogin no y AllowUsers incluye '$TARGET_USER'"
+if sshd -T 2>/dev/null | grep -qi '^permitrootlogin no$' && sshd -T 2>/dev/null | grep -qi "^allowusers .*\\b${TARGET_USER}\\b" && sshd -T 2>/dev/null | grep -qi '^allowtcpforwarding no$'; then
+    pass "sshd restringido: PermitRootLogin no, AllowTcpForwarding no y AllowUsers incluye '$TARGET_USER'"
 else
-    fail "sshd no cumple PermitRootLogin no / AllowUsers $TARGET_USER"
+    fail "sshd no cumple PermitRootLogin no / AllowTcpForwarding no / AllowUsers $TARGET_USER"
+fi
+
+if [[ -f /etc/logrotate.d/squid && ! -f /etc/logrotate.d/squid-whitelist ]]; then
+    pass "logrotate de Squid unificado sin duplicados (/etc/logrotate.d/squid)"
+else
+    warn "Verificá /etc/logrotate.d/squid (posible duplicado squid-whitelist)"
 fi
 
 echo ""
@@ -272,6 +280,18 @@ for opt_bin in pdfarranger baobab keepassxc simple-scan arandr xzoom \
 done
 
 USER_HOME_DIR="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+if [[ -f "${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop" ]]; then
+    pass "Agente Polkit gráfico (lxpolkit) configurado en autostart XFCE"
+else
+    fail "Falta ${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop (pkexec GUI puede no pedir clave)"
+fi
+
+if command -v xdg-user-dirs-update >/dev/null 2>&1; then
+    pass "xdg-user-dirs disponible (carpetas estándar en español)"
+else
+    warn "Falta xdg-user-dirs"
+fi
+
 if [[ -f "${USER_HOME_DIR}/.config/qalculate/qalculate-gtk.cfg" ]] && grep -q 'fetch_exchange_rates_at_startup=0' "${USER_HOME_DIR}/.config/qalculate/qalculate-gtk.cfg"; then
     pass "Qalculate configurado 100% offline (sin buscar tasas al abrir)"
 else

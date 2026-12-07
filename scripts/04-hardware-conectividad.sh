@@ -122,12 +122,16 @@ main() {
     apt_install \
         xfce4-power-manager xfce4-power-manager-plugins upower \
         network-manager network-manager-gnome \
-        pipewire pipewire-pulse wireplumber pavucontrol xfce4-pulseaudio-plugin \
-        cups cups-browsed system-config-printer hplip printer-driver-gutenprint \
+        pipewire pipewire-pulse pipewire-alsa wireplumber pavucontrol xfce4-pulseaudio-plugin \
+        cups cups-browsed system-config-printer printer-driver-gutenprint \
         printer-driver-cups-pdf sane-utils zbar-tools \
         avahi-daemon libnss-mdns \
         bluez blueman libspa-0.2-bluetooth \
         openssh-server
+
+    if apt_pkg_available hplip; then
+        apt_install_no_recommends hplip
+    fi
 
     if apt_pkg_available simple-scan; then
         apt_install_no_recommends simple-scan
@@ -171,20 +175,21 @@ main() {
     # Fijar puerto LAN 51812 para open-quickshare compatible con nftables
     local oqs_dir="${home_dir}/.local/share/com.github.ignotusbucius.openquickshare"
     mkdir -p "$oqs_dir"
-    python3 - "${oqs_dir}/.settings.json" <<'PYEOF'
+    python3 - "${oqs_dir}/.settings.json" "${oqs_dir}/settings.json" <<'PYEOF'
 import json
 import sys
 from pathlib import Path
 
-p = Path(sys.argv[1])
-data = {}
-if p.exists():
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        data = {}
-data["port"] = 51812
-p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+for raw_p in sys.argv[1:]:
+    p = Path(raw_p)
+    data = {}
+    if p.exists():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    data["port"] = 51812
+    p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PYEOF
     chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/.local"
 

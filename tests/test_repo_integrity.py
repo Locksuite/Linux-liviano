@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import py_compile
+import re
 import shutil
 import subprocess
 import unittest
@@ -60,9 +61,11 @@ class TestRepoIntegrity(unittest.TestCase):
         required = [
             "install.sh",
             "lib/common.sh",
+            ".gitattributes",
             "README.md",
             "ARCHIVO_MAESTRO.md",
             "docs/MANUAL_USUARIO.md",
+            "config/xfce-windows-profile/xfconf/xfce4-desktop.xml",
             "panel-whitelist/whitelist_presets.py",
             "panel-whitelist/whitelist_core.py",
             "panel-whitelist/whitelist_manager.py",
@@ -153,6 +156,8 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertEqual(policies["Proxy"]["HTTPProxy"], "127.0.0.1:3128")
         self.assertFalse(policies["DNSOverHTTPS"]["Enabled"])
         self.assertTrue(policies["DNSOverHTTPS"]["Locked"])
+        self.assertTrue(policies["BlockAboutConfig"])
+        self.assertEqual(policies["ExtensionSettings"]["*"]["installation_mode"], "blocked")
         self.assertIn("uBlock0@raymondhill.net", policies["ExtensionSettings"])
         self.assertIn("{c2c003ee-bd69-42a2-b0e9-6f34222cb046}", policies["ExtensionSettings"])
 
@@ -177,6 +182,7 @@ class TestRepoIntegrity(unittest.TestCase):
     def test_squid_config_invariants(self) -> None:
         squid_text = (REPO_ROOT / "config/squid.conf").read_text(encoding="utf-8")
         self.assertIn("127.0.0.1:3128", squid_text)
+        self.assertIn("http_access deny to_localhost", squid_text)
         self.assertIn("http_access deny all", squid_text)
         self.assertIn("cache deny all", squid_text)
         self.assertNotIn("dns_v4_first", squid_text)
@@ -259,6 +265,63 @@ class TestRepoIntegrity(unittest.TestCase):
         scripts_blob = "\n".join(p.read_text(encoding="utf-8") for p in (REPO_ROOT / "scripts").glob("*.sh"))
         for excluded in ("recoll", "memtest86+", "kiwix-tools", "goldendict", "manpages-es"):
             self.assertNotIn(excluded, scripts_blob)
+
+    def test_no_crlf_in_scripts_and_configs(self) -> None:
+        exts = {".sh", ".py", ".conf", ".cfg", ".xml", ".json", ".desktop", ".policy", ".rules", ".rc", ".js", ".html"}
+        for path in sorted(REPO_ROOT.rglob("*")):
+            if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
+                continue
+            if path.suffix.lower() in exts or path.name == "20auto-upgrades":
+                with self.subTest(file=str(path.relative_to(REPO_ROOT))):
+                    self.assertNotIn(b"\r\n", path.read_bytes(), f"CRLF detectado en {path}")
+
+    def test_install_file_references_exist(self) -> None:
+        pattern = re.compile(r'install_file\s+"\$\{REPO_ROOT\}/([^"$]+)"')
+        for sh in sorted((REPO_ROOT / "scripts").glob("*.sh")):
+            text = sh.read_text(encoding="utf-8")
+            for rel in pattern.findall(text):
+                with self.subTest(script=sh.name, ref=rel):
+                    self.assertTrue((REPO_ROOT / rel).is_file(), f"{sh.name} referencia archivo inexistente: {rel}")
+
+    def test_security_and_windows_ux_invariants(self) -> None:
+        sshd_txt = (REPO_ROOT / "config/sshd-lan-only.conf").read_text(encoding="utf-8")
+        self.assertIn("AllowTcpForwarding no", sshd_txt)
+        self.assertIn("GatewayPorts no", sshd_txt)
+
+        pm_txt = (REPO_ROOT / "config/xfce-windows-profile/xfconf/xfce4-power-manager.xml").read_text(encoding="utf-8")
+        self.assertIn('<property name="show-tray-icon" type="bool" value="false"/>', pm_txt)
+
+        uca_txt = (REPO_ROOT / "config/xfce-windows-profile/thunar/uca.xml").read_text(encoding="utf-8")
+        self.assertIn("sh -c", uca_txt)
+        self.assertNotIn("<command>printf '%s' %f | xclip", uca_txt)
+
+        whisker_txt = (REPO_ROOT / "config/xfce-windows-profile/panel/whiskermenu-1.rc").read_text(encoding="utf-8")
+        self.assertIn("search-actions=2", whisker_txt)
+
+        for desk in (
+            "tools/asistente-local.desktop",
+            "tools/buscador-contenido.desktop",
+            "tools/calendario-hebreo.desktop",
+            "tools/centro-utilidades.desktop",
+            "tools/compartir-wifi.desktop",
+            "tools/estado-sistema.desktop",
+            "tools/herramientas-archivos.desktop",
+            "tools/paquetes-offline.desktop",
+            "tools/rescate-discos.desktop",
+            "tools/sha256-check.desktop",
+            "panel-whitelist/whitelist-manager.desktop",
+        ):
+            with self.subTest(desktop=desk):
+                self.assertIn("StartupNotify=false", (REPO_ROOT / desk).read_text(encoding="utf-8"))
+
+        phase02 = (REPO_ROOT / "scripts/02-escritorio-windows.sh").read_text(encoding="utf-8")
+        self.assertNotIn("enable_service_now lightdm.service", phase02)
+        self.assertIn("systemctl enable lightdm.service", phase02)
+        self.assertIn("lxpolkit.desktop", phase02)
+
+        phase06 = (REPO_ROOT / "scripts/06-seguridad-whitelist.sh").read_text(encoding="utf-8")
+        self.assertNotIn("install_file \"${REPO_ROOT}/config/squid-logrotate.conf\" /etc/logrotate.d/squid-whitelist", phase06)
+        self.assertIn("/etc/logrotate.d/squid", phase06)
 
 
 if __name__ == "__main__":

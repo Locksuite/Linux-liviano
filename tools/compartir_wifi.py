@@ -5,7 +5,11 @@ from __future__ import annotations
 
 import argparse
 from functools import partial
+import html
 import http.server
+import io
+import ipaddress
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -27,8 +31,38 @@ for _cand_dir in (TOOLS_DIR, LIB_DIR):
 import ui_theme  # noqa: E402
 
 
+def is_lan_ip(ip_str: str) -> bool:
+    """Devuelve True únicamente para direcciones IP locales (loopback, privadas RFC1918/ULA o link-local)."""
+    clean = ip_str.strip().strip("[]").split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(clean)
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(addr.is_loopback or addr.is_private or addr.is_link_local)
+
+
 def detect_lan_ip() -> str:
     if shutil.which("ip"):
+        # 1. Priorizar la IP origen que Linux usa para salir hacia la red local
+        try:
+            proc_rt = subprocess.run(
+                ["ip", "-4", "route", "get", "192.168.1.1"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=2,
+            )
+            tokens = proc_rt.stdout.split()
+            if "src" in tokens:
+                src_ip = tokens[tokens.index("src") + 1]
+                if is_lan_ip(src_ip) and not src_ip.startswith("127."):
+                    return src_ip
+        except (OSError, subprocess.SubprocessError, IndexError):
+            pass
+
+        # 2. Listar interfaces globales omitiendo puentes virtuales comunes
         try:
             proc = subprocess.run(
                 ["ip", "-4", "-o", "addr", "show", "scope", "global"],
@@ -37,22 +71,38 @@ def detect_lan_ip() -> str:
                 check=False,
                 timeout=2,
             )
+            fallback_ip = ""
             for line in proc.stdout.splitlines():
                 parts = line.split()
-                if "inet" in parts:
-                    idx = parts.index("inet")
-                    if idx + 1 < len(parts):
-                        return parts[idx + 1].split("/", 1)[0]
+                if "inet" not in parts or len(parts) < 2:
+                    continue
+                iface = parts[1]
+                idx = parts.index("inet")
+                if idx + 1 >= len(parts):
+                    continue
+                cand = parts[idx + 1].split("/", 1)[0]
+                if not is_lan_ip(cand) or cand.startswith("127."):
+                    continue
+                if not iface.startswith(("docker", "virbr", "veth", "tun", "tap", "br-")):
+                    return cand
+                if not fallback_ip:
+                    fallback_ip = cand
+            if fallback_ip:
+                return fallback_ip
         except (OSError, subprocess.SubprocessError):
             pass
 
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.settimeout(0.2)
-            sock.connect(("192.168.1.1", 80))
-            return str(sock.getsockname()[0])
-    except OSError:
-        return "127.0.0.1"
+    for probe in ("192.168.1.1", "10.0.0.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect((probe, 80))
+                cand = str(sock.getsockname()[0])
+                if is_lan_ip(cand) and not cand.startswith("127."):
+                    return cand
+        except OSError:
+            continue
+    return "127.0.0.1"
 
 
 def build_share_target(target_path: Path, ip_addr: str, port: int) -> tuple[Path, str]:
@@ -66,9 +116,116 @@ def build_share_target(target_path: Path, ip_addr: str, port: int) -> tuple[Path
     return serve_dir, url
 
 
-class QuietReadOnlyHandler(http.server.SimpleHTTPRequestHandler):
+class RestrictedShareHandler(http.server.SimpleHTTPRequestHandler):
+    """Servidor HTTP de solo lectura restringido a LAN, sin dotfiles ni escapes por symlink."""
+
+    def __init__(
+        self,
+        *args: object,
+        directory: str | None = None,
+        single_file: Path | None = None,
+        **kwargs: object,
+    ) -> None:
+        self.single_file = single_file.resolve() if single_file is not None else None
+        super().__init__(*args, directory=directory, **kwargs)  # type: ignore[arg-type]
+
     def log_message(self, format: str, *args: object) -> None:
         return
+
+    def _deny(self, code: int, msg: str) -> None:
+        self.send_error(code, msg)
+
+    def _validate_request_access(self) -> bool:
+        client_ip = self.client_address[0] if self.client_address else ""
+        if not is_lan_ip(client_ip):
+            self._deny(403, "Acceso permitido unicamente desde la red local (LAN).")
+            return False
+
+        raw_path = urllib.parse.urlsplit(self.path).path
+        decoded = urllib.parse.unquote(raw_path)
+        parts = [p for p in decoded.split("/") if p]
+
+        if any(p.startswith(".") or p == ".." for p in parts):
+            self._deny(403, "Acceso denegado a archivos o carpetas ocultos.")
+            return False
+
+        if self.single_file is not None:
+            if len(parts) != 1 or parts[0] != self.single_file.name:
+                self._deny(403, "Solo se encuentra compartido el archivo seleccionado.")
+                return False
+
+        base_dir = Path(self.directory).resolve()
+        local_fs = Path(self.translate_path(self.path))
+        try:
+            resolved = local_fs.resolve()
+        except OSError:
+            self._deny(403, "Ruta invalida.")
+            return False
+        if not (resolved == base_dir or resolved.is_relative_to(base_dir)):
+            self._deny(403, "Acceso denegado fuera de la carpeta compartida.")
+            return False
+        return True
+
+    def do_GET(self) -> None:
+        if not self._validate_request_access():
+            return
+        super().do_GET()
+
+    def do_HEAD(self) -> None:
+        if not self._validate_request_access():
+            return
+        super().do_HEAD()
+
+    def do_POST(self) -> None:
+        self._deny(405, "Solo lectura.")
+
+    def do_PUT(self) -> None:
+        self._deny(405, "Solo lectura.")
+
+    def do_DELETE(self) -> None:
+        self._deny(405, "Solo lectura.")
+
+    def list_directory(self, path: str | os.PathLike[str]):  # type: ignore[override]
+        if self.single_file is not None:
+            self._deny(403, "Listado de carpeta deshabilitado.")
+            return None
+        try:
+            entries = sorted(Path(path).iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+        except OSError:
+            self._deny(404, "No se puede listar la carpeta.")
+            return None
+
+        base_dir = Path(self.directory).resolve()
+        disp = html.escape(urllib.parse.unquote(urllib.parse.urlsplit(self.path).path) or "/")
+        rows: list[str] = []
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            try:
+                if not entry.resolve().is_relative_to(base_dir):
+                    continue
+            except OSError:
+                continue
+            name_disp = entry.name + ("/" if entry.is_dir() else "")
+            href = urllib.parse.quote(entry.name) + ("/" if entry.is_dir() else "")
+            rows.append(f'<li><a href="{href}">{html.escape(name_disp)}</a></li>')
+
+        body = (
+            "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'>"
+            f"<title>Compartido Wi-Fi: {disp}</title>"
+            "<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#0f172a}"
+            "li{margin:6px 0}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}</style></head>"
+            f"<body><h2>Archivos compartidos ({disp})</h2><ul>{''.join(rows) or '<li>(Carpeta vacía)</li>'}</ul></body></html>"
+        ).encode("utf-8", "surrogateescape")
+        buf = io.BytesIO(body)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        return buf
+
+
+QuietReadOnlyHandler = RestrictedShareHandler
 
 
 class ReusableTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -196,8 +353,19 @@ def launch_gui(
     wifi_qr_label.pack(expand=True, pady=10)
 
     url_row = tk.Frame(in1, bg=ui_theme.BG_CARD)
-    url_row.pack(fill=tk.X, pady=(0, 10))
+    url_row.pack(fill=tk.X, pady=(0, 6))
     ttk.Entry(url_row, textvariable=url_var, state="readonly", font=(ui_theme.FONT_MONO, 9)).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+
+    tk.Label(
+        in1,
+        text="🔒 Solo red local Wi-Fi (puerto 8088). Bloqueado en internet por firewall y no permite salir de la lista blanca.",
+        bg=ui_theme.BG_CARD,
+        fg=ui_theme.FG_MUTED,
+        font=(ui_theme.FONT_UI, 8),
+        anchor="w",
+        wraplength=500,
+        justify=tk.LEFT,
+    ).pack(fill=tk.X, pady=(0, 8))
 
     def copy_url() -> None:
         val = url_var.get()
@@ -216,15 +384,34 @@ def launch_gui(
         stop_server()
 
         lan_ip = detect_lan_ip()
+        if lan_ip == "127.0.0.1":
+            messagebox.showwarning(
+                "Sin red Wi-Fi/LAN activa",
+                "No se detectó una dirección IP local (Wi-Fi o cable).\n"
+                "Conectate a la misma red Wi-Fi que tu celular e intentá de nuevo.",
+                parent=root,
+            )
+            return
+
+        single_file = target.resolve() if target.is_file() else None
         serve_dir, _ = build_share_target(target, lan_ip, preferred_port)
-        handler = partial(QuietReadOnlyHandler, directory=str(serve_dir))
+        handler = partial(RestrictedShareHandler, directory=str(serve_dir), single_file=single_file)
 
         bound_port = preferred_port
         try:
             srv = ReusableTCPServer(("0.0.0.0", preferred_port), handler)
-        except OSError:
-            srv = ReusableTCPServer(("0.0.0.0", 0), handler)
-            bound_port = srv.server_address[1]
+        except OSError as exc:
+            if preferred_port == 0:
+                srv = ReusableTCPServer(("0.0.0.0", 0), handler)
+                bound_port = srv.server_address[1]
+            else:
+                messagebox.showwarning(
+                    f"Puerto {preferred_port} ocupado",
+                    f"El puerto LAN {preferred_port} ya está en uso (por ejemplo, en otra ventana abierta de Compartir Wi-Fi).\n\n"
+                    f"Cerrá la otra instancia para que el firewall permita la conexión desde el celular.\n({exc})",
+                    parent=root,
+                )
+                return
 
         _, url = build_share_target(target, lan_ip, bound_port)
         with server_lock:
@@ -402,17 +589,32 @@ def launch_gui(
         if not shutil.which("zbarcam"):
             messagebox.showwarning("Falta zbarcam", "Instalá 'zbar-tools' para leer QR con la cámara.", parent=root)
             return
+        if not any(Path("/dev").glob("video*")):
+            set_decoded_result(False, "No se detectó ninguna cámara web (/dev/video*).")
+            return
         status_var.set("Abriendo cámara QR (cerrá la ventana de cámara al terminar)...")
-        root.update_idletasks()
-        try:
-            proc = subprocess.run(["zbarcam", "--raw", "-1"], capture_output=True, text=True, check=False, timeout=45)
-            out = (proc.stdout or "").strip()
-            if out:
-                set_decoded_result(True, out)
-            else:
-                set_decoded_result(False, "No se capturó ningún QR desde la cámara.")
-        except (OSError, subprocess.SubprocessError) as exc:
-            set_decoded_result(False, f"No se pudo abrir la cámara: {exc}")
+
+        def worker() -> None:
+            try:
+                proc = subprocess.run(
+                    ["zbarcam", "--raw", "--oneshot"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    timeout=45,
+                )
+                out = (proc.stdout or "").strip()
+                res_pair = (True, out) if out else (False, "No se capturó ningún QR desde la cámara.")
+            except (OSError, subprocess.SubprocessError) as exc:
+                res_pair = (False, f"No se pudo abrir la cámara: {exc}")
+            try:
+                root.after(0, lambda: set_decoded_result(res_pair[0], res_pair[1]))
+            except tk.TclError:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
 
     ui_theme.make_button(read_btns, "📷 Capturar de pantalla", read_from_screen, variant="primary").pack(side=tk.LEFT, padx=(0, 6))
     ui_theme.make_button(read_btns, "🖼️ Abrir imagen...", lambda: read_from_image(None), variant="secondary").pack(side=tk.LEFT, padx=(0, 6))

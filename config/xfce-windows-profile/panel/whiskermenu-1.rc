@@ -38,7 +38,7 @@ command-hibernate=xfce4-session-logout --hibernate
 show-command-hibernate=false
 command-logout=xfce4-session-logout
 show-command-logout=true
-search-actions=5
+search-actions=2
 
 [action0]
 name=Buscar archivos (FSearch)

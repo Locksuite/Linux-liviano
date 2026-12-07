@@ -106,6 +106,8 @@ def _resolve_command(cmd: tuple[str, ...]) -> list[str] | None:
         return ["hardinfo", *cmd[1:]]
     if cmd[0] == "gcolor3" and shutil.which("xcolor"):
         return ["xcolor"]
+    if cmd[0] == "mtpaint" and shutil.which("drawing"):
+        return ["drawing"]
     # Fallback local en repo durante pruebas antes de install.sh
     py_map = {
         "buscador-contenido": TOOLS_DIR / "buscador_contenido.py",
@@ -238,7 +240,17 @@ def launch_gui() -> int:
             tk.Label(bot, text=item.category, bg=ui_theme.BG_CARD, fg=ui_theme.FG_SUBTLE, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT)
             ui_theme.make_button(bot, "Abrir", lambda it=item: open_item(it), variant="primary", padx=12, pady=4, font_size=8).pack(side=tk.RIGHT)
 
-    search_var.trace_add("write", render_cards)
+    search_after = [None]
+
+    def schedule_render(*_args: object) -> None:
+        if search_after[0] is not None:
+            try:
+                root.after_cancel(search_after[0])
+            except tk.TclError:
+                pass
+        search_after[0] = root.after(100, render_cards)
+
+    search_var.trace_add("write", schedule_render)
 
     footer = tk.Frame(right, bg=ui_theme.BG_PAGE, padx=16, pady=6)
     footer.pack(fill=tk.X)

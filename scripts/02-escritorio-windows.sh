@@ -48,7 +48,8 @@ main() {
     fi
 
     local extra_gui_pkgs=()
-    for opt_pkg in arandr xzoom xinput librsvg2-common "$color_pkg"; do
+    for opt_pkg in arandr xzoom xinput librsvg2-common "$color_pkg" \
+        fonts-noto-color-emoji fonts-dejavu-core fonts-culmus; do
         if [[ -n "$opt_pkg" ]] && apt_pkg_available "$opt_pkg"; then
             extra_gui_pkgs+=("$opt_pkg")
         fi
@@ -62,6 +63,7 @@ main() {
         xfce4-systemload-plugin redshift lxpolkit polkitd "$polkit_pkg" \
         papirus-icon-theme arc-theme galculator xclip dbus-x11 \
         python3-tk libnotify-bin desktop-file-utils xdg-utils \
+        xdg-user-dirs xdg-user-dirs-gtk \
         "${extra_gui_pkgs[@]}"
 
     # Auto-login en LightDM (experiencia de un solo usuario)
@@ -94,7 +96,7 @@ EOF
     install_file "${REPO_ROOT}/tools/selector_simbolos.py" /usr/local/bin/selector-simbolos 0755
     install_file "${REPO_ROOT}/tools/selector-simbolos.desktop" /usr/share/applications/selector-simbolos.desktop 0644
     install_file "${REPO_ROOT}/tools/toggle_touchpad.sh" /usr/local/bin/toggle-touchpad 0755
-    install_file "${REPO_ROOT}/tools/toggle_touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
+    install_file "${REPO_ROOT}/tools/toggle-touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
     install_file "${REPO_ROOT}/tools/asistente_core.py" /usr/local/lib/linux-liviano/asistente_core.py 0644
     install_file "${REPO_ROOT}/tools/asistente_local.py" /usr/local/bin/asistente-local 0755
     install_file "${REPO_ROOT}/tools/asistente-local.svg" /usr/share/icons/hicolor/scalable/apps/asistente-local.svg 0644
@@ -131,12 +133,45 @@ EOF
         seed_panel_launcher "${base_target}/xfce4/panel" 2 "thunar.desktop"
         seed_panel_launcher "${base_target}/xfce4/panel" 3 "firefox-esr.desktop"
         seed_panel_launcher "${base_target}/xfce4/panel" 5 "estado-sistema.desktop"
+
+        cat > "${base_target}/xfce4/helpers.rc" <<'EOF'
+WebBrowser=firefox-esr
+FileManager=Thunar
+TerminalEmulator=xfce4-terminal
+EOF
+        chmod 0644 "${base_target}/xfce4/helpers.rc"
+
+        cat > "${base_target}/autostart/lxpolkit.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=LXPolKit (XFCE)
+Comment=Agente de autenticación gráfica para acciones administrativas
+Exec=lxpolkit
+Terminal=false
+OnlyShowIn=XFCE;LXDE;
+EOF
+        chmod 0644 "${base_target}/autostart/lxpolkit.desktop"
+
+        cat > "${base_target}/autostart/xfce4-clipman-plugin-autostart.desktop" <<'EOF'
+[Desktop Entry]
+Hidden=true
+EOF
+        chmod 0644 "${base_target}/autostart/xfce4-clipman-plugin-autostart.desktop"
+
+        cat > "${base_target}/autostart/hplip-systray.desktop" <<'EOF'
+[Desktop Entry]
+Hidden=true
+EOF
+        chmod 0644 "${base_target}/autostart/hplip-systray.desktop"
     done
 
-    # Redshift 100% offline con coordenadas manuales
+    # Redshift 100% offline con coordenadas manuales (usuario actual y /etc/skel)
     sed -e "s/__LAT__/${REDSHIFT_LAT}/g" -e "s/__LON__/${REDSHIFT_LON}/g" \
         "${REPO_ROOT}/config/redshift.conf" > "${home_dir}/.config/redshift.conf"
     chmod 0644 "${home_dir}/.config/redshift.conf"
+    cp -f "${home_dir}/.config/redshift.conf" /etc/skel/.config/redshift.conf
+    chmod 0644 /etc/skel/.config/redshift.conf
 
     cat > "${home_dir}/.config/autostart/redshift.desktop" <<EOF
 [Desktop Entry]
@@ -151,10 +186,28 @@ X-GNOME-Autostart-enabled=true
 EOF
     chmod 0644 "${home_dir}/.config/autostart/redshift.desktop"
 
+    cat > /etc/skel/.config/autostart/redshift.desktop <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Redshift Luz Nocturna
+Comment=Ajuste automático de color de pantalla sin conexión
+Exec=redshift
+Terminal=false
+Hidden=false
+X-GNOME-Autostart-enabled=true
+EOF
+    chmod 0644 /etc/skel/.config/autostart/redshift.desktop
+
+    # Crear carpetas estándar del usuario en español (Escritorio, Descargas, Documentos, etc.)
+    su -s /bin/sh "$TARGET_USER" -c "xdg-user-dirs-update" >/dev/null 2>&1 || true
+
     # Evitar que el bloqueador XFCE o salvapantallas pesado interfiera con light-locker
     chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/.config"
 
-    enable_service_now lightdm.service
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl enable lightdm.service
+    fi
 
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database /usr/share/applications >/dev/null 2>&1 || true

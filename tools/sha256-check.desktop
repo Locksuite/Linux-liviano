@@ -7,5 +7,5 @@ Exec=/usr/local/bin/sha256-check
 Icon=security-medium
 Terminal=false
 Categories=Utility;Security;
-StartupNotify=true
+StartupNotify=false
 Keywords=sha256;hash;verificar;integridad;descarga;

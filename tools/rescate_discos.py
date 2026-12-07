@@ -82,7 +82,7 @@ def launch_gui() -> int:
             "Iniciar PhotoRec",
             "danger",
             lambda: _run_tool(
-                ["xfce4-terminal", "--title=PhotoRec (Recuperar Archivos)", "-e", "pkexec photorec"],
+                ["xfce4-terminal", "--title=PhotoRec (Recuperar Archivos)", "-x", "pkexec", "photorec"],
                 "Recuperación con PhotoRec",
                 root,
                 "IMPORTANTE antes de empezar:\n\n"
@@ -96,7 +96,7 @@ def launch_gui() -> int:
             "Iniciar TestDisk",
             "danger",
             lambda: _run_tool(
-                ["xfce4-terminal", "--title=TestDisk (Particiones)", "-e", "pkexec testdisk"],
+                ["xfce4-terminal", "--title=TestDisk (Particiones)", "-x", "pkexec", "testdisk"],
                 "TestDisk",
                 root,
                 "TestDisk modificará tablas de partición solo si confirmás escribir cambios.\n¿Continuar y pedir clave root?",

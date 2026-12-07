@@ -45,6 +45,7 @@ detect_ocr_langs() {
 ocr_image_file() {
     local img_path="$1"
     local langs="$2"
+    local psm="${3:-6}"
     local tmp_conv=""
     local target="$img_path"
 
@@ -59,7 +60,7 @@ PYEOF
     fi
 
     local out
-    out="$(tesseract "$target" stdout -l "$langs" --psm 6 2>/dev/null || true)"
+    out="$(tesseract "$target" stdout -l "$langs" --psm "$psm" 2>/dev/null || true)"
     if [[ -n "$tmp_conv" ]]; then
         rm -f "$tmp_conv"
     fi
@@ -108,13 +109,13 @@ main() {
             local page_txt=""
             for p in "${tmp_dir}"/page*.png; do
                 [[ -f "$p" ]] || continue
-                page_txt="$(ocr_image_file "$p" "$langs")"
+                page_txt="$(ocr_image_file "$p" "$langs" 3)"
                 if [[ -n "$page_txt" ]]; then
                     extracted+="${page_txt}"$'\n\n'
                 fi
             done
         else
-            extracted="$(ocr_image_file "$input_file" "$langs")"
+            extracted="$(ocr_image_file "$input_file" "$langs" 3)"
         fi
     fi
 

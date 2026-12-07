@@ -94,7 +94,7 @@
     <name>Copiar ruta al portapapeles</name>
     <submenu></submenu>
     <unique-id>1700000003-3</unique-id>
-    <command>printf '%s' %f | xclip -selection clipboard</command>
+    <command>sh -c 'printf "%s" "$1" | xclip -selection clipboard' _ %f</command>
     <description>Copia la ruta completa del archivo o carpeta</description>
     <range>*</range>
     <patterns>*</patterns>
