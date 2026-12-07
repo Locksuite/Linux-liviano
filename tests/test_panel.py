@@ -14,6 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "panel-whitelist"))
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import asistente_core  # noqa: E402
 import compartir_wifi  # noqa: E402
 import estado_sistema  # noqa: E402
 import selector_simbolos  # noqa: E402
@@ -425,6 +426,156 @@ class TestZeroCpuTools(unittest.TestCase):
             serve_dir_d, url_d = compartir_wifi.build_share_target(root_dir, "192.168.1.50", 8088)
             self.assertEqual(serve_dir_d, root_dir.resolve())
             self.assertEqual(url_d, "http://192.168.1.50:8088/")
+
+
+class TestAsistenteLocal(unittest.TestCase):
+    def test_calc_percentages_and_unit_conversions(self) -> None:
+        a = asistente_core.LocalAssistant()
+        r_pct = a.handle("15% de 48000")
+        self.assertEqual(r_pct.intent, "calc")
+        self.assertIn("7.200", r_pct.summary)
+
+        r_conv = a.handle("1.5 gb a mb")
+        self.assertEqual(r_conv.intent, "calc")
+        self.assertIn("1536", r_conv.summary)
+
+        r_math = a.handle("cuanto es (100 + 50) * 3")
+        self.assertEqual(r_math.intent, "calc")
+        self.assertIn("450", r_math.summary)
+
+    def test_file_search_heavy_duplicates_and_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            desc = home / "Descargas"
+            docs = home / "Documentos"
+            desc.mkdir()
+            docs.mkdir()
+
+            f1 = desc / "factura_luz.pdf"
+            f2 = desc / "copia_factura.pdf"
+            f3 = desc / "video_grande.mp4"
+            f4 = docs / "contrato_alquiler.txt"
+
+            f1.write_bytes(b"ABCD" * 50)
+            f2.write_bytes(b"ABCD" * 50)  # duplicado exacto de f1
+            f3.write_bytes(b"Z" * 10000)
+            f4.write_text("Contrato de alquiler departamento centro 2026\n", encoding="utf-8")
+
+            a = asistente_core.LocalAssistant(home_dir=home)
+
+            res_pdf = a.handle("busca pdfs en descargas")
+            self.assertEqual(res_pdf.intent, "files_search")
+            self.assertEqual(len(res_pdf.items), 2)
+
+            res_heavy = a.handle("archivos mas pesados")
+            self.assertEqual(res_heavy.intent, "files_heavy")
+            self.assertTrue(res_heavy.items[0]["title"].startswith("video_grande.mp4"))
+
+            res_dup = a.handle("archivos duplicados en descargas")
+            self.assertEqual(res_dup.intent, "files_duplicates")
+            self.assertEqual(len(res_dup.items), 1)
+
+            res_txt = a.handle("busca donde dice alquiler en documentos")
+            self.assertEqual(res_txt.intent, "files_content")
+            self.assertEqual(len(res_txt.items), 1)
+            self.assertEqual(res_txt.items[0]["title"], "contrato_alquiler.txt")
+
+    def test_organize_preview_apply_and_undo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            desc = home / "Descargas"
+            desc.mkdir()
+            (desc / "manual.pdf").write_bytes(b"%PDF")
+            (desc / "foto.png").write_bytes(b"PNG")
+            (desc / ".oculto").write_text("no tocar", encoding="utf-8")
+
+            a = asistente_core.LocalAssistant(home_dir=home)
+            res = a.handle("ordena descargas por tipo")
+            self.assertEqual(res.intent, "organize_preview")
+            self.assertIsNotNone(res.organize_plan)
+            assert res.organize_plan is not None
+            self.assertEqual(len(res.organize_plan.moves), 2)
+            # Vista previa no movió nada aún
+            self.assertTrue((desc / "manual.pdf").exists())
+
+            undo_file = asistente_core.default_undo_path(home)
+            moved, errs = asistente_core.apply_organize_plan(res.organize_plan, undo_path=undo_file)
+            self.assertEqual(moved, 2)
+            self.assertEqual(errs, [])
+            self.assertTrue((desc / "Documentos" / "manual.pdf").is_file())
+            self.assertTrue((desc / "Imagenes" / "foto.png").is_file())
+            self.assertTrue((desc / ".oculto").is_file())
+
+            restored, undo_errs = asistente_core.undo_last_organize(undo_path=undo_file)
+            self.assertEqual(restored, 2)
+            self.assertEqual(undo_errs, [])
+            self.assertTrue((desc / "manual.pdf").is_file())
+            self.assertTrue((desc / "foto.png").is_file())
+            self.assertFalse((desc / "Documentos").exists())
+
+    def test_notes_summarize_and_kb_help(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            a = asistente_core.LocalAssistant(home_dir=home)
+
+            r_note = a.handle("anota comprar pilas para el mouse")
+            self.assertEqual(r_note.intent, "note_add")
+            r_list = a.handle("ver mis notas")
+            self.assertEqual(r_list.intent, "note_list")
+            self.assertIn("comprar pilas para el mouse", r_list.items[0]["title"])
+
+            doc = home / "articulo.txt"
+            doc.write_text(
+                "Debian es un sistema operativo libre muy estable para computadoras antiguas. "
+                "XFCE consume poca memoria RAM y mantiene una interfaz familiar como Windows. "
+                "El uso de zRAM comprime páginas en memoria para evitar bloqueos con 2 GB. "
+                "Squid y nftables protegen la navegación mediante lista blanca sin evasión. "
+                "Los usuarios pueden crear programas livianos propios en Python dentro de su carpeta.",
+                encoding="utf-8",
+            )
+            r_sum = a.handle(f"resumir {doc}")
+            self.assertEqual(r_sum.intent, "summarize")
+            self.assertGreaterEqual(len(r_sum.items), 3)
+
+            r_help = a.handle("como saco texto de una imagen")
+            self.assertEqual(r_help.intent, "kb_help")
+            self.assertTrue(any("ocr-captura" in str(act.payload) for act in r_help.actions))
+
+    def test_cli_query_runs_cleanly(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "tools" / "asistente_local.py"), "--query", "ver atajos"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("Win + A", proc.stdout)
+
+    def test_appearance_clean_and_ui_smoke(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            thumbs = home / ".cache" / "thumbnails"
+            thumbs.mkdir(parents=True)
+            (thumbs / "img.png").write_bytes(b"12345")
+
+            a = asistente_core.LocalAssistant(home_dir=home)
+            self.assertEqual(a.handle("modo oscuro").intent, "theme_dark")
+            self.assertEqual(a.handle("letra muy chica").intent, "text_scale")
+            self.assertEqual(a.handle("limpiar temporales").intent, "clean_user")
+            self.assertEqual(asistente_core.clean_user_caches_safe(home), 5)
+
+            r_cdn = a.handle("una pagina carga rota sin fotos")
+            self.assertEqual(r_cdn.intent, "kb_help")
+            self.assertTrue(any("whitelist-manager" in str(act.payload) for act in r_cdn.actions))
+
+        import asistente_local
+        import tkinter as tk
+        try:
+            app = asistente_local.AssistantWindow(initial_query="15% de 48000")
+        except tk.TclError:
+            self.skipTest("Sin entorno gráfico disponible para Tk.")
+        app.root.after(200, app.root.destroy)
+        app.run()
 
 
 if __name__ == "__main__":

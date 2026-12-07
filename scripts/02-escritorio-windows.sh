@@ -48,7 +48,7 @@ main() {
     fi
 
     local extra_gui_pkgs=()
-    for opt_pkg in arandr xzoom xinput "$color_pkg"; do
+    for opt_pkg in arandr xzoom xinput librsvg2-common "$color_pkg"; do
         if [[ -n "$opt_pkg" ]] && apt_pkg_available "$opt_pkg"; then
             extra_gui_pkgs+=("$opt_pkg")
         fi
@@ -91,7 +91,11 @@ EOF
     install_file "${REPO_ROOT}/tools/selector_simbolos.py" /usr/local/bin/selector-simbolos 0755
     install_file "${REPO_ROOT}/tools/selector-simbolos.desktop" /usr/share/applications/selector-simbolos.desktop 0644
     install_file "${REPO_ROOT}/tools/toggle_touchpad.sh" /usr/local/bin/toggle-touchpad 0755
-    install_file "${REPO_ROOT}/tools/toggle-touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
+    install_file "${REPO_ROOT}/tools/toggle_touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
+    install_file "${REPO_ROOT}/tools/asistente_core.py" /usr/local/lib/linux-liviano/asistente_core.py 0644
+    install_file "${REPO_ROOT}/tools/asistente_local.py" /usr/local/bin/asistente-local 0755
+    install_file "${REPO_ROOT}/tools/asistente-local.svg" /usr/share/icons/hicolor/scalable/apps/asistente-local.svg 0644
+    install_file "${REPO_ROOT}/tools/asistente-local.desktop" /usr/share/applications/asistente-local.desktop 0644
     install_file "${REPO_ROOT}/docs/MANUAL_USUARIO.md" /usr/local/share/doc/linux-liviano/MANUAL_USUARIO.md 0644
     cat > /usr/share/applications/manual-linux-liviano.desktop <<'EOF'
 [Desktop Entry]
@@ -149,6 +153,9 @@ EOF
 
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
     fi
 
     log_ok "Fase 2 completada."

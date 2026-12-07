@@ -9,6 +9,7 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 | Atajo | Acción |
 |---|---|
 | `Win` (Super) o `Ctrl + Esc` | Abre el menú **Inicio** con buscador inmediato |
+| `Win + A` | Abre el **Asistente Local Offline** (0 MB en reposo) |
 | `Win + E` | Abre el explorador de archivos (**Thunar**) |
 | `Win + V` | Abre el historial del portapapeles (**Clipman**) |
 | `Win + L` | Bloquea la pantalla al instante |
@@ -53,6 +54,7 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 ## 4. Herramientas Extras de 0 MB en Reposo
 
 - **Estado del Sistema:** muestra RAM real, compresión zRAM, disco libre, temperatura de CPU, batería, IP LAN y el semáforo de servicios. Incluye botones bajo demanda para **Salud SMART** (ver estado del disco con clave `root`), **Analizar Disco** (`baobab`/`ncdu`) y **Liberar Espacio** (miniaturas, papelera y caché APT).
+- **Asistente Local Offline (`Win + A` o Inicio → Asistente Local):** ayuda interactiva sin internet ni consumo en reposo (`0 MB` cerrado, `~20 MB` en uso). Busca archivos por nombre/fecha/contenido, detecta archivos pesados y duplicados, ordena carpetas con vista previa y botón **Deshacer**, cambia a modo oscuro/claro o letra grande en XFCE, diagnostica por qué la PC está lenta, hace cálculos/conversiones, guarda notas rápidas y genera resúmenes extractivos de TXT/PDF.
 - **Clic derecho en Thunar:** *Abrir terminal aquí*, *Buscar archivos aquí (Catfish)*, *Copiar ruta*, *Enviar por Quick Share*, *Calcular huella SHA-256*, *Extraer texto (OCR) al portapapeles*, *Unir PDFs seleccionados*, *Comprimir PDF (liviano)*, *Redimensionar / convertir imagen*, *Extraer audio de video (MP3)*, *Comprimir video para enviar* y *Compartir por Wi-Fi (QR)*.
 - **PDFs, libros, escáner y contraseñas offline:** **PDF Arranger** (unir/dividir/rotar páginas PDF sin internet), **Escáner de Documentos (`simple-scan`)**, impresora virtual **PDF (`CUPS-PDF`)**, visor `.djvu` / `.epub`, **KeePassXC** (gestor de contraseñas offline), **Cuentagotas (`gcolor3`)**, **Probar Cámara Web** y **ARandR** (proyector o segundo monitor).
 - **Programas propios en `~/mis-apps/`:** usá `~/mis-apps/crear-app.sh <nombre>` para crear apps livianas en Python Tkinter o web local (`127.0.0.1`) sin permisos `root`.

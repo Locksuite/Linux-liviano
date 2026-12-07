@@ -250,7 +250,7 @@ for svc in cups avahi-daemon bluetooth NetworkManager ssh squid nftables; do
 done
 
 for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check \
-    selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad probar-camara linux-liviano-maint \
+    selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad probar-camara linux-liviano-maint asistente-local \
     tesseract qrencode ffmpeg pdfunite gs ncdu smartctl; do
     if command -v "$bin" >/dev/null 2>&1; then
         pass "Ejecutable presente: $bin"
@@ -283,6 +283,12 @@ if [[ -f /etc/mpv/mpv.conf ]] && grep -q 'profile=fast' /etc/mpv/mpv.conf; then
     pass "/etc/mpv/mpv.conf optimizado para CPU antiguo"
 else
     warn "Falta /etc/mpv/mpv.conf optimizado"
+fi
+
+if [[ -f /usr/share/icons/hicolor/scalable/apps/asistente-local.svg && -f /usr/share/applications/asistente-local.desktop ]]; then
+    pass "Asistente Local instalado con ícono estilo Gemini y acceso en menú Inicio"
+else
+    fail "Falta ícono o .desktop del Asistente Local"
 fi
 
 if dpkg-query -W -f='${Status}' softmaker-freeoffice-2024 2>/dev/null | grep -q "install ok installed"; then

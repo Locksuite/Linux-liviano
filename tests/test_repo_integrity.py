@@ -85,6 +85,10 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/probar_camara.sh",
             "tools/probar-camara.desktop",
             "tools/linux_liviano_maint.sh",
+            "tools/asistente_core.py",
+            "tools/asistente_local.py",
+            "tools/asistente-local.svg",
+            "tools/asistente-local.desktop",
             "templates/mis-apps/GUIA_IA.md",
             "templates/mis-apps/crear-app.sh",
             "templates/mis-apps/ejemplo-notas/notas.py",
@@ -215,6 +219,13 @@ class TestRepoIntegrity(unittest.TestCase):
 
         mpv_conf = (REPO_ROOT / "config/mpv.conf").read_text(encoding="utf-8")
         self.assertIn("profile=fast", mpv_conf)
+
+        ET.parse(REPO_ROOT / "tools/asistente-local.svg")
+        whisker_text = (REPO_ROOT / "config/xfce-windows-profile/panel/whiskermenu-1.rc").read_text(encoding="utf-8")
+        self.assertIn("asistente-local.desktop", whisker_text)
+        shortcuts_text = (REPO_ROOT / "config/xfce-windows-profile/xfconf/xfce4-keyboard-shortcuts.xml").read_text(encoding="utf-8")
+        self.assertIn("&lt;Super&gt;a", shortcuts_text)
+        self.assertIn("/usr/local/bin/asistente-local", shortcuts_text)
 
 
 if __name__ == "__main__":

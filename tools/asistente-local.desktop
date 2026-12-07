@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Asistente Local
+GenericName=Asistente Offline
+Comment=Busca y ordena archivos, cambia apariencia XFCE y responde dudas sin internet
+Exec=/usr/local/bin/asistente-local
+Icon=asistente-local
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true
+Keywords=asistente;ia;gemini;buscar;ordenar;descargas;oscuro;atajos;ayuda;
