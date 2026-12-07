@@ -184,6 +184,25 @@ class WhitelistManagerApp:
         ttk.Entry(bar, textvariable=self.denied_filter_var).pack(
             side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8)
         )
+
+        ttk.Label(bar, text="Ventana:").pack(side=tk.LEFT, padx=(0, 4))
+        self.denied_window_map: dict[str, int | None] = {
+            "Todo": None,
+            "Últimos 30 seg": 30,
+            "Últimos 5 min": 300,
+            "Última hora": 3600,
+        }
+        self.denied_window_var = tk.StringVar(value="Todo")
+        win_combo = ttk.Combobox(
+            bar,
+            textvariable=self.denied_window_var,
+            values=list(self.denied_window_map.keys()),
+            state="readonly",
+            width=15,
+        )
+        win_combo.pack(side=tk.LEFT, padx=(0, 8))
+        win_combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh_denied_logs())
+
         ttk.Button(bar, text="Actualizar registro", command=self.refresh_denied_logs).pack(
             side=tk.RIGHT
         )
@@ -330,7 +349,8 @@ class WhitelistManagerApp:
             self.denied_tree.delete(row_id)
 
         needle = self.denied_filter_var.get().strip().lower()
-        entries = parse_squid_denied_log(self.access_log_path)
+        since_sec = self.denied_window_map.get(self.denied_window_var.get())
+        entries = parse_squid_denied_log(self.access_log_path, since_seconds=since_sec)
         for item in entries:
             if needle and needle not in item.domain:
                 continue

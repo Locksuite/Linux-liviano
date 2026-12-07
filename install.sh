@@ -175,6 +175,11 @@ run_phase() {
     [[ -f "$script" ]] || die "Script de fase faltante: $script"
     log_step "Ejecutando fase ${num}: $(basename "$script")"
     bash "$script" "$TARGET_USER"
+    if command -v free >/dev/null 2>&1; then
+        local ram_line
+        ram_line="$(free -m | awk '/^Mem:/ {printf "%s MB usados / %s MB disp. (total %s MB)", $3, $7, $2}')"
+        log_info "RAM tras fase ${num}: ${ram_line}"
+    fi
 }
 
 if [[ -n "$ONLY_PHASE" ]]; then

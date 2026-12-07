@@ -419,11 +419,18 @@ def parse_squid_denied_log(
     log_path: str | Path = DEFAULT_ACCESS_LOG_PATH,
     max_lines: int = 5000,
     include_ips: bool = False,
+    since_seconds: int | None = None,
+    now: float | None = None,
 ) -> list[DeniedEntry]:
     """Parsea entradas TCP_DENIED recientes del access.log de Squid agrupadas por dominio."""
     path = Path(log_path)
     if not path.exists():
         return []
+
+    cutoff_ts: float | None = None
+    if since_seconds is not None and since_seconds > 0:
+        ref_now = now if now is not None else datetime.now().timestamp()
+        cutoff_ts = ref_now - since_seconds
 
     with path.open("r", encoding="utf-8", errors="replace") as fh:
         tail_lines = deque(fh, maxlen=max_lines)
@@ -449,6 +456,9 @@ def parse_squid_denied_log(
             ts_val = float(ts_raw)
         except ValueError:
             ts_val = 0.0
+
+        if cutoff_ts is not None and ts_val < cutoff_ts:
+            continue
 
         key = (host, is_ip)
         bucket = aggregated.get(key)

@@ -1,39 +1,39 @@
 # ARCHIVO MAESTRO — Proyecto `Linux-liviano` (Debian 13 `amd64`)
 
-> **INSTRUCCIÓN PARA EL AGENTE IA AL INICIAR Y TERMINAR CADA SESIÓN (WEB Y PC):**
-> 1. **AL INICIAR:** ejecutá `git pull` (verificando antes `git status`) para traer los últimos cambios de GitHub, y luego leé este archivo completo antes de proponer o modificar cualquier cosa.
-> 2. Respetá estrictamente la sección **6. Reglas Obligatorias (Guardrails)**.
-> 3. **AL FINALIZAR CADA SESIÓN (OBLIGATORIO):**
->    - Ejecutá `python3 -m unittest discover -s tests -v` (si hubo cambios de código).
->    - Actualizá este archivo (`ARCHIVO_MAESTRO.md`): Bitácora de Sesiones, Checklist y Próximos Pasos.
->    - Hacé `git add .`, `git commit` con resumen claro y **`git push`** a `origin main` para que Web y PC queden siempre sincronizados en GitHub.
+> **PROTOCOLO OBLIGATORIO PARA EL AGENTE IA EN CADA SESIÓN (WEB Y PC)**
+> Cuando el usuario escriba **`"lee el archivo maestro"`** (u otra instrucción de continuidad), hacé esto en orden:
+> 1. **SINCRONIZAR AL INICIAR:** verificá `git status` y ejecutá `git pull` para traer la última versión desde GitHub (`Locksuite/Linux-liviano`).
+> 2. **LEER CONTEXTO COMPLETO:** leé este `ARCHIVO_MAESTRO.md` de principio a fin. Toda la intención original de `OS Liviano para PC Vieja.pdf` y `plan_completo_sistema_ligero_debian_13.md` ya está destilada acá.
+> 3. **UBICAR EL PRÓXIMO PASO:** mirá la sección **6. Checklist Vivo y Próximos Pasos** y la última entrada de la **9. Bitácora de Sesiones**. Si el usuario solo dijo `"lee el archivo maestro"`, resumile brevemente dónde quedamos y proponé ejecutar el siguiente paso concreto.
+> 4. **RESPETAR GUARDRAILS:** cumplí sin excepción la sección **7. Reglas Obligatorias (Guardrails)**.
+> 5. **CERRAR Y SINCRONIZAR AL FINALIZAR (OBLIGATORIO):**
+>    - Si hubo cambios de código, ejecutá `python3 -m unittest discover -s tests -v` y confirmá 100% PASS.
+>    - Actualizá este `ARCHIVO_MAESTRO.md` (Checklist + nueva entrada en Bitácora de Sesiones + Próximos Pasos).
+>    - Ejecutá `git add .`, `git commit -m "Sesión N: ..."` y **`git push`** a `origin main` para que Web y PC queden siempre sincronizados.
 
 ---
 
-## 1. Idea y Objetivo del Proyecto
+## 1. Visión y Origen Exacto del Proyecto (Contexto del Usuario)
 
-Construir un **sistema operativo ligero, reproducible y a medida** para una **notebook vieja de 64 bits (`amd64`) con procesador débil y ~2 GB de RAM**, usando **Debian 13 "Trixie" (instalación mínima Netinst)** como base y un conjunto de **scripts modulares** (sin compilar un sistema desde cero ni mantener una `.iso` personalizada).
+Este proyecto nació de la conversación guardada en el repo como [`OS Liviano para PC Vieja.pdf`](./OS%20Liviano%20para%20PC%20Vieja.pdf) y su plan derivado `plan_completo_sistema_ligero_debian_13.md`.
 
-### Pilares del Sistema
-1. **Fluidez real en ~2 GB de RAM y CPU modesto:**
-   - Consumo objetivo en reposo **< 430 MB de RAM** (recién encendida).
-   - Compresión de memoria en RAM con `systemd-zram-generator` (`zstd`, 100% de la RAM física → ~3–3,5 GB útiles), prevención de congelamientos con `earlyoom` y control térmico/energético silencioso con `TLP`.
-2. **Restricción de internet por lista blanca a nivel sistema (imposible de evadir desde la sesión diaria):**
-   - Acceso exclusivo a dominios autorizados explícitamente en `/etc/whitelist/domains.txt` vía proxy local `squid` (`127.0.0.1:3128`).
-   - Bloqueo total de evasión con `nftables` (bloqueo de salida directa por IP, DNS externo, DoH, DoT, QUIC UDP/443), manteniendo libre la **red local (LAN)** (impresoras, SSH/SFTP, Quick Share, LocalSend).
-   - Protección del arranque con contraseña PBKDF2 en `GRUB` (`superusers="admin"`, `GRUB_DISABLE_RECOVERY="true"`), pero con `--unrestricted` en la entrada normal para que **arranque directo al escritorio sin pedir clave**, bloqueando solo `e` (editar kernel) y `c` (consola GRUB).
-   - **Experiencia de un solo usuario:** inicio de sesión automático en cuenta estándar cotidiana (**sin `sudo`**). Solo el Gestor de Lista Blanca, Timeshift y tareas administrativas piden la **contraseña secreta aparte (`root`)** vía `pkexec` (`lxpolkit`).
-3. **Navegación web fluida y controlada:**
-   - **Firefox ESR** con políticas bloqueadas por sistema en `/etc/firefox/policies/policies.json`, proxy forzado, DoH desactivado, y extensiones **uBlock Origin** y **Auto Tab Discard** pre-descargadas offline.
-4. **Productividad, ofimática y archivos tipo Windows:**
-   - **SoftMaker FreeOffice 2024 (`amd64`)** (compatible con Word, Excel, PowerPoint y liviano).
-   - **Thunar** con soporte `.zip`/`.rar`/`.7z`, discos Windows (`NTFS`/`exFAT`), celulares Android por USB (`MTP`), visor de fotos (`viewnior`), PDF (`qpdfview`), video (`celluloid`/`mpv`), editores (`mousepad`, `geany`, `mtpaint`/`drawing`) y buscador instantáneo (`fsearch`, `catfish`, `plocate`).
-5. **Estética y comodidad tipo Windows + hardware completo de notebook:**
-   - XFCE mínimo sin compositor de sombras, barra inferior única (38 px), Whisker Menu (Inicio), atajos espejo (`Win`, `Win+E`, `Win+V`, `Win+L`, `Win+D`, `Win+Flechas`, `Alt+Espacio`, `Win+F`, `Impr Pant`, `Ctrl+Alt+Supr`).
-   - Brillo, batería, luz nocturna **100% offline** (`redshift` manual), Wi-Fi, PipeWire audio, impresoras universales (`CUPS` + `avahi-daemon`), Bluetooth, **Quick Share** (`open-quickshare`), **LocalSend**, **SSH/SFTP solo LAN** y parches de seguridad silenciosos (`unattended-upgrades`).
-6. **Entorno listo para crear apps propias con IA + respaldos manuales:**
-   - Carpeta `~/mis-apps/` con guía para agentes IA, generador `crear-app.sh` (Tkinter / web local `127.0.0.1`) y app de ejemplo, sin requerir `root` y prohibiendo Electron/Snap/Flatpak.
-   - **Timeshift** en modo RSYNC **estrictamente manual** (0 MB RAM en reposo, sin snapshots automáticos).
+### Qué busca exactamente el usuario
+Revivir una **notebook muy vieja y lenta** (procesador débil, ~2 GB de RAM) creando un sistema a medida que:
+1. **Sea realmente fluido y sin bugs:** en lugar de compilar un SO desde cero (Linux From Scratch) ni fabricar una `.iso` propia pesada de mantener (arranque dual BIOS/UEFI, `squashfs`, regenerar GB en cada ajuste), se apoya en piezas estándar ultratesteadas de **Debian 13 "Trixie" Netinst (`amd64`)** + un repositorio reproducible de scripts (`bash install.sh <usuario>`). *(Si a futuro hiciera falta instalarlo en muchas PCs sin tocar teclado, se podrá sumar un `preseed.cfg` oficial al pendrive de Debian).*
+2. **Tenga restricción de internet por lista blanca imposible de evadir, pero con experiencia de UN SOLO USUARIO:**
+   - El usuario quería una sola cuenta para el día a día y que únicamente la lista blanca pidiera contraseña aparte.
+   - Como un usuario con `sudo` siempre podría desactivar el firewall, el diseño real usa **una única cuenta visible con auto-login** (hace todo lo cotidiano: Wi-Fi, Bluetooth, impresoras, brillo/volumen, USB/celulares, programar y correr sus propias apps IA en `~/mis-apps/`) y mantiene la cuenta `root` **oculta únicamente como contraseña secreta** solicitada por `pkexec` (`lxpolkit`) al abrir el **Gestor de Lista Blanca**, Timeshift o cambios de sistema.
+3. **Resuelva el problema real de CDNs en sitios modernos:** muchos sitios (ej. `wikipedia.org`) cargan fotos/estilos desde dominios secundarios (`upload.wikimedia.org`). Por eso el Gestor gráfico de Lista Blanca incluye la pestaña **Bloqueados recientemente** leyendo `/var/log/squid/access.log` con filtro rápido de ventana (**Últimos 30 seg**, **Últimos 5 min**, **Última hora**, **Todo**) para aprobar CDNs faltantes con 1 clic.
+4. **Sea lo más rápido posible para 64 bits y se sienta familiar como Windows:**
+   - **Firefox ESR** (en vez de Chrome): reparte mejor la carga en CPUs viejos de pocos núcleos, permite `uBlock Origin` completo + `Auto Tab Discard` y soporta políticas bloqueadas en `/etc/firefox/policies/policies.json`.
+   - **SoftMaker FreeOffice 2024 (`amd64`)** (en vez de LibreOffice u OnlyOffice): el más liviano en 2 GB (~150–250 MB en uso, ~280 MB en disco), el que abre más rápido y el más parecido visualmente a Microsoft Word/Excel/PowerPoint.
+   - **Escritorio XFCE minimalista estilo Windows:** barra inferior única (38 px), menú Inicio (Whisker Menu con buscador), bandeja con Wi-Fi/volumen/batería/impresora/Bluetooth/reloj, teclas Fn operativas y atajos idénticos a Windows.
+5. **Incluya todas las funciones de notebook y las 14 utilidades extra livianas aprobadas** (sin molestar ni agregar carteles ni consumir RAM apreciable).
+6. **Permita crear programas propios con agentes IA de forma fácil y estable** dentro de `~/mis-apps/` sin `root`, prohibiendo Electron/Snap/Flatpak pesados.
+
+### Chequeo obligatorio de hardware antes de instalar en la notebook real
+- **Confirmar que el procesador de la notebook real sea 64 bits (`amd64`):** SoftMaker FreeOffice 2024 y `open-quickshare` requieren 64 bits. Casi todas las notebooks con 2 GB de RAM desde 2008 en adelante son `amd64`.
+- *(Contingencia si la notebook real resultara ser 32 bits puros `i386`: adaptar Fase 3 reemplazando SoftMaker FreeOffice por LibreOffice y omitiendo `open-quickshare`/LocalSend `amd64`).*
 
 ---
 
@@ -41,108 +41,139 @@ Construir un **sistema operativo ligero, reproducible y a medida** para una **no
 
 | Capa | Software Principal | RAM aprox. reposo |
 |---|---|---|
-| Base, memoria y energía | Debian 13 Netinst + `zram-generator` (`zstd`) + `earlyoom` + `tlp` + `unattended-upgrades` | ~120 MB |
+| Base, memoria y energía | Debian 13 Netinst + `non-free-firmware` + `systemd-zram-generator` (`zstd`, 100% RAM) + `earlyoom` + `tlp` + `unattended-upgrades` | ~120 MB |
 | Escritorio estilo Windows | `xfce4` mínimo + `lightdm` (auto-login) + `light-locker` + `whiskermenu` + `clipman` + `systemload` + `redshift` + `lxpolkit` | ~195–230 MB |
-| Hardware y conectividad | `xfce4-power-manager`, `NetworkManager`, `pipewire`, `cups`, `avahi`, `bluez`/`blueman`, `sshd` (LAN) | ~40–50 MB |
+| Hardware y conectividad | `xfce4-power-manager`, `NetworkManager`, `pipewire`, `cups`, `avahi-daemon`, `bluez`/`blueman`, `sshd` (LAN) | ~40–50 MB |
 | Seguridad y lista blanca | `squid` + `nftables` + `GRUB` PBKDF2 + Panel Python (`pkexec`) | ~25–35 MB |
-| Apps bajo demanda | Firefox ESR, FreeOffice 2024, Thunar, FSearch, Quick Share, LocalSend, Timeshift, Estado del Sistema | 0 MB en reposo |
-| **Total estimado en reposo** | | **~380–435 MB** |
+| Apps bajo demanda | Firefox ESR, FreeOffice 2024, Thunar, FSearch, Catfish, Quick Share, LocalSend, Timeshift, Estado del Sistema | 0 MB en reposo |
+| **Total estimado en reposo** | **Medir con `free -m` después de cada fase** | **~380–435 MB** |
 
 ---
 
-## 3. Plan Inicial (Fases 0 a 8)
+## 3. Las 14 Funciones Extra Aprobadas + Mejoras de 0 MB Agregadas
 
-- **Fase 0 — Entorno de pruebas seguro (VM):** VM `x86_64`, **2048 MB RAM exactos**, 2 CPU, 30 GB disco. Instalar Debian 13 Netinst mínimo (sin entorno de escritorio en `tasksel`), guardar Snapshot `00-debian-limpio` y luego Snapshot `05-pre-seguridad` antes de Fase 6.
-- **Fase 1 (`scripts/01-base-energia.sh`):** Repositorios `main contrib non-free non-free-firmware`, zRAM `zstd`, `sysctl`, MGLRU, `journald` limitado, `earlyoom`, `tlp`, microcódigo CPU, `unattended-upgrades` solo seguridad y `fstrim.timer`.
-- **Fase 2 (`scripts/02-escritorio-windows.sh`):** Xorg, LightDM con auto-login, `light-locker`, XFCE mínimo sin compositor, barra inferior 38 px, Whisker Menu, atajos Windows, `redshift` offline manual, touchpad `libinput`, teclado X11, `galculator`, `sha256-check` y manual rápido.
-- **Fase 3 (`scripts/03-apps-productividad.sh`):** Firefox ESR + `policies.json` bloqueado + `.xpi` offline (`uBlock Origin`, `Auto Tab Discard`) + ajustes `firefox-lowram.js`, SoftMaker FreeOffice 2024 (`amd64`), fuentes compatibles con Office, Thunar + archivadores (`7zip`/`7zip-rar`/`unrar-free`) + `ntfs-3g`/`exfatprogs`/`gvfs`, multimedia (`mpv`, `celluloid`, `viewnior`, `qpdfview`), editores (`mousepad`, `geany`, `mtpaint`/`drawing`) y búsqueda (`plocate`, `fsearch`, `catfish`).
-- **Fase 4 (`scripts/04-hardware-conectividad.sh`):** Energía/brillo, NetworkManager (sin connectivity check), PipeWire, CUPS + Avahi/mDNS, Bluetooth (`AutoEnable=false`), `open-quickshare` (puerto LAN `51812`), `LocalSend` (puerto `53317`), `openssh-server` solo LAN y grupos de hardware del usuario estándar (sin `sudo`/`adm`/`wheel`).
-- **Fase 5 (`scripts/05-dev-ia-respaldos.sh`):** Python 3 (`venv`, `pip`, `tk`, `gi`/GTK3), `git`, carpeta `~/mis-apps/` con `GUIA_IA.md`, `crear-app.sh` y `ejemplo-notas`, `timeshift` estrictamente manual y app `estado-sistema`.
-- **Fase 6 (`scripts/06-seguridad-whitelist.sh` — SIEMPRE AL FINAL):** Squid local (`127.0.0.1:3128`, sin caché en disco, página de bloqueo en español, `logrotate`), `nftables` estricto (LAN libre, salida externa solo para UIDs de sistema), regla Polkit solo `root` y protección `GRUB` PBKDF2 + `--unrestricted` + `GRUB_DISABLE_RECOVERY="true"`.
+### Las 14 funciones aprobadas explícitamente en la conversación original (todas implementadas)
+1. Historial del portapapeles `Win + V` (`xfce4-clipman-plugin`).
+2. Capturas rápidas `Impr Pant` / `Shift + Impr Pant` (`xfce4-screenshooter`).
+3. Luz nocturna automática 100% offline (`redshift` con `location-provider=manual`).
+4. Monitor mini de RAM y CPU en la barra (`xfce4-systemload-plugin`).
+5. Ahorro de batería y menor temperatura (`TLP`).
+6. Pendrives Windows (`ntfs-3g`, `exfatprogs`) y celulares Android por USB (`gvfs-backends` / MTP).
+7. Editores livianos de texto/código tipo Notepad++ (`mousepad` y `geany`).
+8. Editor de imágenes básico tipo Paint (`mtpaint`, con fallback automático a `drawing`).
+9. Lanzador rápido tipo Spotlight (`Alt + Espacio` / `Win + R` con `xfce4-appfinder --collapsed`).
+10. Puntos de restauración manuales (`timeshift` en modo RSYNC estrictamente manual, 0 crons).
+11. Parches de seguridad silenciosos (`unattended-upgrades`, solo seguridad, sin reinicio forzado).
+12. Protección anti-evasión en arranque (`GRUB` con clave PBKDF2, `--unrestricted` en boot normal y sin recovery).
+13. Bloqueo rápido de pantalla (`Win + L` con `light-locker`) y cierre forzado (`Ctrl + Alt + Supr` / `Ctrl + Shift + Esc`).
+14. Transferencia directa desde otra PC por Wi-Fi local (`openssh-server` SSH/SFTP solo LAN).
+
+### Mejoras extra agregadas con 0 MB de RAM en reposo
+- Multi-Gen LRU (`config/tmpfiles-mglru.conf`) para kernel Debian 13 (6.12+).
+- Límite de `journald` (`config/journald-lowspace.conf`: 16 MB en RAM / 50 MB en disco).
+- Instalación automática de microcódigo (`intel-microcode` o `amd64-microcode`) según CPU.
+- `NetworkManager` sin sondeos externos (`20-no-connectivity-check.conf`, evita ícono `?` falso bajo lista blanca).
+- Bluetooth apagado al arranque (`AutoEnable=false`) hasta activarlo manualmente.
+- Touchpad `libinput` configurado (`30-touchpad.conf`: tapping, scroll 2 dedos, desactivar al escribir).
+- Firefox ESR optimizado para 2 GB (`firefox-lowram.js`, `browser.ml.chat.enabled=false`, fuentes compatibles con Office `carlito`/`caladea`/`liberation`).
+- Página de bloqueo de Squid amigable en español (`squid-error-blocked.html`) y `logrotate`.
+- En el Gestor de Lista Blanca: filtro de ventana rápida (**Últimos 30 seg** / 5 min / 1 hora / Todo), perfiles rápidos en 1 clic (Wikipedia, GitHub, ChatGPT, Claude, Google Docs, etc.), probador de dominios, exportar/importar `.txt` y validación atómica con rollback.
+- App `Estado del Sistema` (`tools/estado_sistema.py`, GUI y `--cli`) con RAM, zRAM, disco, temperatura, batería, servicios y botón para copiar `sftp usuario@IP`.
+- Calculadora liviana (`galculator`), verificador `sha256-check`, menú contextual en Thunar (`uca.xml`), generador de apps `~/mis-apps/crear-app.sh` y manual rápido (`docs/MANUAL_USUARIO.md`).
+
+---
+
+## 4. Plan de Implementación (Fases 0 a 8)
+
+- **Fase 0 — Entorno de pruebas seguro (VM):** VM `x86_64` (VirtualBox o QEMU/KVM) con **2048 MB de RAM exactos**, **2 núcleos CPU** y **30 GB** de disco dinámico. Instalar Debian 13 Netinst mínimo (en `tasksel` desmarcar todos los escritorios y dejar solo *Utilidades estándar del sistema*). Guardar **Snapshot `00-debian-limpio`** y un segundo **Snapshot `05-pre-seguridad`** justo antes de Fase 6.
+- **Fase 1 (`scripts/01-base-energia.sh`):** Repos `main contrib non-free non-free-firmware` (DEB822 y `sources.list`, deshabilitando `cdrom:`), zRAM `zstd`, `sysctl`, MGLRU, `journald` limitado, `earlyoom`, `tlp`, microcódigo, `unattended-upgrades` solo seguridad y `fstrim.timer`.
+- **Fase 2 (`scripts/02-escritorio-windows.sh`):** Xorg, LightDM auto-login, `light-locker`, XFCE mínimo sin compositor, barra inferior 38 px, Whisker Menu, atajos Windows (incluyendo Aero Snap `Win+Flechas`), `redshift` manual offline, touchpad, teclado X11, `galculator`, `sha256-check` y manual rápido.
+- **Fase 3 (`scripts/03-apps-productividad.sh`):** Firefox ESR + `/etc/firefox/policies/policies.json` + `.xpi` offline (`uBlock Origin`, `Auto Tab Discard`) + `firefox-lowram.js`, SoftMaker FreeOffice 2024 (`amd64`), fuentes compatibles con Office, Thunar + `7zip`/`7zip-rar`/`unrar-free` + `ntfs-3g`/`exfatprogs`/`gvfs`, multimedia (`mpv`, `celluloid`, `viewnior`, `qpdfview`), editores (`mousepad`, `geany`, `mtpaint`/`drawing`) y búsqueda (`plocate`, `fsearch`, `catfish`).
+- **Fase 4 (`scripts/04-hardware-conectividad.sh`):** Energía/brillo, NetworkManager sin connectivity check, PipeWire, CUPS + Avahi/mDNS, Bluetooth (`AutoEnable=false`), `open-quickshare` (puerto LAN `51812`, sin autostart), `LocalSend` (puerto `53317`, sin autostart), `openssh-server` solo LAN y grupos de hardware del usuario estándar (sin `sudo`/`adm`/`wheel`).
+- **Fase 5 (`scripts/05-dev-ia-respaldos.sh`):** Python 3 (`venv`, `pip`, `tk`, `gi`/GTK3), `git`, `~/mis-apps/` con `GUIA_IA.md`, `crear-app.sh` y `ejemplo-notas`, `timeshift` estrictamente manual y `estado-sistema`.
+- **Fase 6 (`scripts/06-seguridad-whitelist.sh` — SIEMPRE AL FINAL):** Squid local (`127.0.0.1:3128`, sin caché en disco, error HTML español, `logrotate`), `nftables` estricto (LAN libre + multicast LocalSend `224.0.0.167:53317` + Quick Share `51812`/`61812` + salida solo para UIDs de sistema resueltos dinámicamente), Polkit solo `root` y protección `GRUB` PBKDF2 + `--unrestricted` + `GRUB_DISABLE_RECOVERY="true"` (backups fuera de `/etc/grub.d/`).
 - **Fase 7 (`scripts/07-panel-whitelist.sh`):** Instalación del Gestor Gráfico de Lista Blanca (`whitelist_core.py` + `whitelist_manager.py`) en `/usr/local/lib/whitelist-panel/`, lanzador `/usr/local/bin/whitelist-manager`, política Polkit con `allow_gui=true` + `auth_admin` y acceso directo en menú Inicio.
-- **Fase 8 (`tests/verify.sh`):** Verificación automática de RAM, zRAM, servicios, grupos, GRUB, `policies.json`, pruebas de red anti-evasión como el usuario estándar, SSH LAN y herramientas instaladas.
+- **Fase 8 (`tests/verify.sh`):** Verificación automática de RAM, zRAM, servicios, grupos, GRUB, `policies.json`, pruebas agresivas de red anti-evasión como el usuario estándar, SSH LAN y herramientas instaladas.
 
 ---
 
-## 4. Todo lo que ya se hizo (Estado del Repositorio)
+## 5. Estado del Repositorio (Todo lo implementado hasta hoy)
 
-### Archivos creados en `Locksuite/Linux-liviano`
-- **Orquestación y base:** `install.sh`, `lib/common.sh`, `.gitignore`, `README.md`, `ARCHIVO_MAESTRO.md`.
-- **Configuraciones (`config/`):**
-  - `zram-generator.conf`, `sysctl-lowram.conf`, `tmpfiles-mglru.conf`, `journald-lowspace.conf`, `earlyoom.default`, `tlp-notebook.conf`, `unattended-upgrades.conf`, `20auto-upgrades`.
-  - `nm-no-connectivity.conf`, `bluetooth-no-autoenable.conf`, `xorg-touchpad.conf`, `redshift.conf`.
-  - `firefox-policies.json`, `firefox-lowram.js`.
-  - `squid.conf`, `squid-error-blocked.html`, `squid-logrotate.conf`, `nftables.conf`, `sshd-lan-only.conf`, `whitelist-initial.txt`.
-  - `polkit-root-only.rules`, `polkit-whitelist-manager.policy`, `timeshift-manual.json`.
-  - `xfce-windows-profile/` (`xfconf/*.xml`, `panel/whiskermenu-1.rc`, `thunar/uca.xml`).
-- **Scripts de instalación (`scripts/`):** `01-base-energia.sh` a `07-panel-whitelist.sh` (todos con `set -euo pipefail`, idempotentes y con validadores antes de aplicar).
-- **Panel de Lista Blanca (`panel-whitelist/`):** `whitelist_core.py`, `whitelist_manager.py`, `whitelist-manager.desktop`.
-- **Herramientas 0 MB reposo (`tools/`):** `estado_sistema.py` (GUI + `--cli`), `estado-sistema.desktop`, `sha256-check.sh`.
-- **Plantillas IA y documentación (`templates/`, `docs/`):** `templates/mis-apps/GUIA_IA.md`, `crear-app.sh`, `ejemplo-notas/notas.py`, `ejemplo-notas.desktop`, `docs/MANUAL_USUARIO.md`.
-- **Pruebas (`tests/`):** `verify.sh` (post-instalación en Debian 13), `test_panel.py` (pruebas unitarias) y `test_repo_integrity.py` (sintaxis `bash -n`, JSON, XML, Python compile e invariantes de seguridad).
-
-### Correcciones técnicas aplicadas para Debian 13 (`trixie`)
-1. Extensiones de Firefox pre-descargadas offline en `/usr/local/share/firefox-extensions/*.xpi` y referenciadas por `file://` en `/etc/firefox/policies/policies.json`.
-2. Detección exacta de paquetes Trixie (`7zip` + `7zip-rar`, fallback `mtpaint` → `drawing`) y nombres de assets reales en GitHub (`open-quickshare_.*_x86_64.deb`, `LocalSend-.*-linux-x86-64.deb`).
-3. Resolución dinámica de UIDs de sistema en `nftables.conf` + soporte multicast de LocalSend (`224.0.0.167:53317`) y puertos de Quick Share (`51812` / `61812`).
-4. Consolidación automática de dominios solapados en `whitelist_core.py` (evita error de Squid con `.dominio.com` + `sub.dominio.com`), marcador inerte cuando la lista queda vacía y rollback automático si falla `systemctl reload squid`.
-5. Política Polkit con `org.freedesktop.policykit.exec.allow_gui=true` y `auth_admin` (sin cacheo `auth_admin_keep`).
-6. Backups de GRUB siempre en `/var/backups/linux-liviano/` (nunca dentro de `/etc/grub.d/`).
-7. Desactivación automática de líneas `deb cdrom:` en `/etc/apt/sources.list` y soporte DEB822 (`/etc/apt/sources.list.d/debian.sources`).
-
-### Funciones nuevas agregadas (0 MB de RAM en reposo)
-- Multi-Gen LRU (`MGLRU`), tope de `journald` (16 MB RAM / 50 MB disco), microcódigo Intel/AMD automático, NetworkManager sin sondeos externos, Bluetooth apagado al inicio (`AutoEnable=false`), touchpad `libinput`, Firefox `browser.ml.chat.enabled=false` + fuentes compatibles con Office, página de bloqueo Squid en español, perfiles rápidos y probador de dominios en el Gestor de Lista Blanca, app `Estado del Sistema` con botón para copiar `sftp usuario@IP`, `galculator`, `sha256-check`, acciones contextuales en Thunar y generador `crear-app.sh`.
+- **Orquestación y base:** `install.sh` (con medición automática de `free -m` tras cada fase), `lib/common.sh`, `.gitignore`, `README.md`, `ARCHIVO_MAESTRO.md`, `OS Liviano para PC Vieja.pdf`.
+- **Configuraciones (`config/`):** `zram-generator.conf`, `sysctl-lowram.conf`, `tmpfiles-mglru.conf`, `journald-lowspace.conf`, `earlyoom.default`, `tlp-notebook.conf`, `unattended-upgrades.conf`, `20auto-upgrades`, `nm-no-connectivity.conf`, `bluetooth-no-autoenable.conf`, `xorg-touchpad.conf`, `redshift.conf`, `firefox-policies.json`, `firefox-lowram.js`, `squid.conf`, `squid-error-blocked.html`, `squid-logrotate.conf`, `nftables.conf`, `sshd-lan-only.conf`, `whitelist-initial.txt`, `polkit-root-only.rules`, `polkit-whitelist-manager.policy`, `timeshift-manual.json` y `xfce-windows-profile/` (`xfconf/*.xml`, `panel/whiskermenu-1.rc`, `thunar/uca.xml`).
+- **Scripts de instalación (`scripts/`):** `01-base-energia.sh` a `07-panel-whitelist.sh`.
+- **Panel de Lista Blanca (`panel-whitelist/`):** `whitelist_core.py` (con normalización, deduplicación anti-choque de Squid, marcador vacío inerte, filtro de ventana temporal `since_seconds`, perfiles rápidos y aplicación atómica con rollback), `whitelist_manager.py` y `whitelist-manager.desktop`.
+- **Herramientas 0 MB (`tools/`):** `estado_sistema.py` (GUI + `--cli`), `estado-sistema.desktop`, `sha256-check.sh`.
+- **Plantillas IA y docs (`templates/`, `docs/`):** `GUIA_IA.md`, `crear-app.sh`, `ejemplo-notas/*`, `MANUAL_USUARIO.md`.
+- **Pruebas (`tests/`):** `verify.sh`, `test_panel.py`, `test_repo_integrity.py`.
 
 ---
 
-## 5. Estado Actual y Próximos Pasos (Checklist Vivo)
+## 6. Checklist Vivo y Próximos Pasos
 
-- [x] Implementar repositorio completo (Fases 01 a 07 + Fase 8 `verify.sh` + herramientas 0 MB).
-- [x] Verificar suite local (`python3 -m unittest discover -s tests -v`: 17/17 tests OK) y `estado_sistema.py --cli`.
-- [x] Crear `ARCHIVO_MAESTRO.md` como memoria persistente entre sesiones.
-- [x] Hacer commit inicial y push al repositorio GitHub `Locksuite/Linux-liviano`.
-- [ ] Vincular/clonar `Locksuite/Linux-liviano` en la carpeta local de la PC (una sola vez).
-- [ ] Probar flujo completo (`install.sh` + `tests/verify.sh`) en VM Debian 13 `amd64` con 2048 MB de RAM (Snapshots `00-debian-limpio` y `05-pre-seguridad`).
-- [ ] Confirmar en la VM: RAM en reposo < 450 MB, fluidez con 3–4 pestañas Firefox + FreeOffice, atajos Windows, SFTP LAN, Gestor de Lista Blanca (pide clave `root`, agrega dominio y habilita al instante), GRUB (`--unrestricted` en boot normal y clave al presionar `e`/`c`).
-- [ ] Corregir cualquier detalle detectado en la prueba real de la VM.
-- [ ] Respaldar datos viejos de la notebook real, instalar Debian 13 Netinst + `install.sh`, crear primer snapshot manual en **Timeshift** y poner contraseña de supervisor en BIOS/UEFI.
+### Completado
+- [x] Diseñar arquitectura completa y capturar todas las decisiones de `OS Liviano para PC Vieja.pdf` y `plan_completo_sistema_ligero_debian_13.md`.
+- [x] Implementar repositorio modular completo (Fases `01` a `07`, `install.sh`, `tests/verify.sh`, panel whitelist con ventana 30s/5m/1h/Todo, herramientas de 0 MB en reposo).
+- [x] Verificar suite local (`python3 -m unittest discover -s tests -v`: 17/17 OK) y `estado_sistema.py --cli`.
+- [x] Crear y enriquecer `ARCHIVO_MAESTRO.md` + subir repositorio inicial a GitHub (`Locksuite/Linux-liviano`).
+
+### Próximos pasos inmediatos (orden de ejecución)
+- [ ] **Paso siguiente 1 — Vincular PC local (si falta):** clonar/vincular `Locksuite/Linux-liviano` en la carpeta local de la PC para alternar Web ↔ PC sin fricción.
+- [ ] **Paso siguiente 2 — Crear VM de pruebas (Fase 0):** VM `x86_64` con **2048 MB RAM exactos**, 2 núcleos, 30 GB disco; instalar Debian 13 Netinst mínimo (sin entorno de escritorio); guardar Snapshot `00-debian-limpio`.
+- [ ] **Paso siguiente 3 — Ejecutar instalación en la VM:** correr fases `01` a `05` (`bash install.sh <usuario> --only ...` o en bloque), sacar Snapshot `05-pre-seguridad`, correr fases `06` y `07`, revisar RAM (`free -m`) tras cada fase y correr `bash tests/verify.sh <usuario>`.
+- [ ] **Paso siguiente 4 — Pruebas reales y agresivas en la VM:**
+  - Confirmar RAM en reposo **< 450 MB** y fluidez con 3–4 pestañas en Firefox + FreeOffice.
+  - Probar todos los atajos Windows (`Win`, `Win+E`, `Win+V`, `Win+L`, `Win+Flechas`, `Alt+Espacio`, `Impr Pant`, `Ctrl+Alt+Supr`).
+  - Intentar evadir el filtro agresivamente (HTTPS bloqueado, IP directa `1.1.1.1`, cambiar DNS/proxy en Firefox, QUIC).
+  - Abrir el Gestor de Lista Blanca desde el menú Inicio (comprobar pedido de contraseña `root`), probar la pestaña **Bloqueados recientemente** (filtro **Últimos 30 seg**), agregar un dominio y verificar acceso inmediato en Firefox.
+  - Probar transferencia SFTP/SSH desde otra PC en la misma LAN (debe funcionar para `<usuario>` y fallar para `root`).
+  - Probar reinicio en GRUB (arranca solo al escritorio sin clave, pero pide `admin` + clave al presionar `e` o `c`).
+- [ ] **Paso siguiente 5 — Depuración:** corregir en el repo cualquier bug o ajuste detectado en la VM hasta que corra limpio de punta a punta desde `00-debian-limpio`.
+- [ ] **Paso siguiente 6 — Notebook real:** confirmar CPU 64 bits (`amd64`), respaldar archivos viejos, instalar Debian 13 Netinst + `bash install.sh <usuario>`, verificar teclas Fn, crear primer snapshot manual en **Timeshift** y poner contraseña de supervisor en BIOS/UEFI bloqueando boot libre desde USB.
+- [ ] *(Opcional a futuro)* Crear `preseed.cfg` si el usuario decide instalarlo desatendido en múltiples PCs.
 
 ---
 
-## 6. Reglas Obligatorias (Guardrails)
+## 7. Reglas Obligatorias (Guardrails)
 
-1. **Prohibido Electron, Snap y Flatpak pesados:** jamás instalar `snapd` ni crear apps propias en Electron. Toda app propia debe usar Python (`Tkinter`/`GTK3`), Go/C o web local servida en `127.0.0.1`.
-2. **Scripts idempotentes y estrictos:** todo script Bash inicia con `set -euo pipefail`, puede ejecutarse más de una vez sin duplicar configuraciones y registra progreso claramente.
+1. **Prohibido Electron, Snap y Flatpak pesados:** jamás instalar `snapd` ni crear apps propias en Electron. Toda app propia debe usar Python (`Tkinter`/`GTK3`), Go/C o web local servida en `127.0.0.1` sobre Firefox.
+2. **Scripts idempotentes y estrictos:** todo script Bash inicia con `set -euo pipefail`, verifica si algo ya existe y puede re-ejecutarse sin duplicar configuraciones.
 3. **Validar siempre antes de aplicar cambios críticos:** nunca recargar/aplicar `squid`, `nftables`, `sshd` ni `grub` sin correr antes `squid -k parse`, `nft -c -f`, `sshd -t` o `grub-script-check`.
 4. **Nunca cortar servicios vitales ni LAN:** `nftables` preserva siempre `lo`, `established,related`, LAN RFC1918/link-local, DHCP, mDNS, SSH LAN, Quick Share, LocalSend y la salida de los UIDs del sistema (`root`, `proxy`, `_apt`, `systemd-timesync`).
-5. **Ruta real de políticas de Firefox ESR en Debian:** siempre `/etc/firefox/policies/policies.json` (nunca `/etc/firefox-esr/`).
+5. **Ruta real de políticas de Firefox ESR en Debian:** siempre `/etc/firefox/policies/policies.json` (nunca `/etc/firefox-esr/policies/`).
 6. **Redshift 100% offline:** siempre `location-provider=manual` en `redshift.conf`.
-7. **GRUB seguro pero sin trabar el encendido normal:** siempre `--unrestricted` en entradas normales, `GRUB_DISABLE_RECOVERY="true"` y `40_custom` con `0700` + `grub.cfg` con `0600`.
+7. **GRUB seguro pero sin trabar el encendido normal:** siempre `--unrestricted` en entradas normales, `GRUB_DISABLE_RECOVERY="true"`, backups fuera de `/etc/grub.d/`, `40_custom` con `0700` y `grub.cfg` con `0600`.
 8. **Timeshift estrictamente manual:** todos los `schedule_*` en `"false"` y sin crons automáticos.
-9. **Separación real de privilegios:** el usuario cotidiano jamás tiene `sudo`, `adm`, `wheel` ni reglas `NOPASSWD`. Toda acción administrativa pide clave `root` vía `pkexec`.
+9. **Separación real de privilegios:** el usuario cotidiano jamás tiene `sudo`, `adm`, `wheel` ni `NOPASSWD`. Toda acción administrativa pide contraseña `root` vía `pkexec`.
 10. **Repositorios estables únicamente:** Debian 13 (`trixie`) estable + SoftMaker FreeOffice oficial + `.deb` oficiales de `open-quickshare` y `LocalSend`. No mezclar `testing` ni `sid`.
-11. **Presupuesto 0 MB para funciones nuevas:** cualquier función nueva debe ser configuración de kernel/sistema sin daemons extra o herramienta bajo demanda (0 MB en reposo).
+11. **Presupuesto estricto de RAM:** no agregar servicios en segundo plano sin justificación; medir `free -m` después de cada fase; toda función nueva debe consumir 0 MB en reposo.
 12. **Pruebas obligatorias tras cambios:** ejecutar `python3 -m unittest discover -s tests -v` antes de cerrar cualquier sesión con cambios de código.
-13. **Sincronización automática Web ↔ PC vía GitHub (autorizada por el usuario):** al iniciar cualquier sesión (en Web o en PC), el agente ejecuta `git pull`. Al finalizar cada sesión, el agente actualiza `ARCHIVO_MAESTRO.md`, hace `git commit` y sube todo a GitHub con `git push`.
-14. **Actualización obligatoria de este archivo:** al terminar cada sesión, actualizar `ARCHIVO_MAESTRO.md` (Checklist + Bitácora de Sesiones) antes del `git commit` y `git push`.
+13. **Sincronización automática Web ↔ PC vía GitHub (autorizada por el usuario):** al iniciar cada sesión ejecutar `git pull`; al finalizar cada sesión actualizar `ARCHIVO_MAESTRO.md`, hacer `git commit` y `git push` a `origin main`.
 
 ---
 
-## 7. Protocolo de Sincronización Web ↔ PC Local
+## 8. Protocolo de Sincronización Web ↔ PC Local
 
 El repositorio central es **`https://github.com/Locksuite/Linux-liviano`**.
 
 - **Configuración única en la PC:** clonar/vincular el repositorio en la carpeta local una sola vez.
-- **En TODAS las sesiones (tanto en Web como en PC):** el usuario simplemente escribe **`"lee el archivo maestro"`**.
-  - El agente ejecuta `git pull` automáticamente al comenzar para traer lo último de GitHub.
-  - Al terminar la sesión, el agente actualiza `ARCHIVO_MAESTRO.md`, corre las pruebas y ejecuta `git add .`, `git commit` y `git push` para subir todo a GitHub automáticamente.
+- **En TODAS las sesiones (tanto en Web como en PC):** el usuario solo escribe **`"lee el archivo maestro"`**.
+  - Al empezar, el agente corre `git pull` y lee `ARCHIVO_MAESTRO.md`.
+  - Al terminar, el agente corre pruebas, actualiza `ARCHIVO_MAESTRO.md` y ejecuta `git add .`, `git commit` y `git push`.
 
 ---
 
-## 8. Bitácora de Sesiones
+## 9. Bitácora de Sesiones
 
 ### Sesión 1 — 2026-12-06 (Web)
-- **Resumen:** Lectura del plan inicial (`plan_completo_sistema_ligero_debian_13.md`), auditoría de paquetes/URLs reales de Debian 13 `trixie`, implementación completa del repositorio modular (fases `01` a `07`, `install.sh`, `lib/common.sh`, configs, perfil XFCE estilo Windows, panel gráfico de lista blanca con núcleo atómico + rollback, herramientas de 0 MB en reposo, plantillas IA, manual de usuario y `tests/verify.sh`).
+- **Resumen:** Lectura de `plan_completo_sistema_ligero_debian_13.md`, auditoría de paquetes/URLs reales de Debian 13 `trixie`, implementación completa del repositorio modular (fases `01` a `07`, `install.sh`, `lib/common.sh`, configs, perfil XFCE estilo Windows, panel gráfico de lista blanca con núcleo atómico + rollback, herramientas de 0 MB en reposo, plantillas IA, manual de usuario y `tests/verify.sh`).
 - **Verificación:** `python3 -m unittest discover -s tests -v` (17/17 OK) y `python3 tools/estado_sistema.py --cli` (OK).
-- **Documentación y Git:** Creación de `ARCHIVO_MAESTRO.md` con el plan, lo realizado, reglas y protocolo automático de sincronización (`git pull` al iniciar, actualizar + `commit` + `push` al terminar). Commit inicial y push a `Locksuite/Linux-liviano` (`main`).
-- **Pendiente para Sesión 2:** Vincular la carpeta local en PC (una sola vez) y hacer la primera prueba end-to-end en VM Debian 13 con 2 GB de RAM.
+- **Git:** Creación de `ARCHIVO_MAESTRO.md`, commit inicial (`79afcef`) y push a `origin main`.
+
+### Sesión 2 — 2026-12-06 (Web)
+- **Resumen:** Lectura completa de `OS Liviano para PC Vieja.pdf` (conversación original con Gemini, 9 páginas) subida al repo por el usuario. Alineación 100% con su visión original:
+  - Agregado filtro rápido de ventana temporal (**Últimos 30 seg**, **Últimos 5 min**, **Última hora**, **Todo**) en `panel-whitelist/whitelist_core.py` y `whitelist_manager.py` para detectar y aprobar CDNs bloqueados en el acto (tal como se definió en la conversación).
+  - Agregada medición automática de RAM (`free -m`) al final de cada fase en `install.sh` (Guardrail #8 del PDF).
+  - Actualizado `ARCHIVO_MAESTRO.md` integrando toda la visión original, las 14 funciones aprobadas, el chequeo previo de 64 vs 32 bits, la opción futura de `preseed.cfg`, la guía clara de qué hacer en cada sesión y la bitácora.
+- **Verificación:** `python3 -m unittest discover -s tests -v` (17/17 OK incluyendo prueba de ventana de 30 segundos).
+- **Pendiente para Sesión 3:** Comenzar **Fase 0** (VM de pruebas Debian 13 con 2048 MB de RAM) y correr `install.sh` + `tests/verify.sh` para validar y depurar en vivo.

@@ -96,6 +96,12 @@ class TestWhitelistCore(unittest.TestCase):
             self.assertEqual(denied_with_ip[0].domain, "8.8.8.8")
             self.assertTrue(denied_with_ip[0].is_ip)
 
+            denied_last_30s = whitelist_core.parse_squid_denied_log(
+                log_path, since_seconds=30, now=1700000420.0
+            )
+            self.assertEqual([d.domain for d in denied_last_30s], ["cdn.bloqueado.org"])
+            self.assertEqual(denied_last_30s[0].count, 1)
+
     def test_domain_match_tester(self) -> None:
         rules = [".wikipedia.org", "docs.python.org"]
         self.assertEqual(whitelist_core.test_domain_against_list("https://es.wikipedia.org/wiki/A", rules), (True, ".wikipedia.org"))
