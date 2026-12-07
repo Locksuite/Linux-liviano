@@ -3,6 +3,7 @@
 # Sourced by install.sh and scripts/01..07*.sh.
 
 set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
 if [[ -z "${REPO_ROOT:-}" ]]; then
     REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

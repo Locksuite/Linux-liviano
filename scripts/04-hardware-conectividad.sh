@@ -17,9 +17,15 @@ install_github_deb() {
 
     local api_url="https://api.github.com/repos/${repo}/releases/latest"
     local dl_url=""
-    dl_url="$(curl -fsSL --connect-timeout 15 "$api_url" | python3 -c "
+    dl_url="$(curl -fsSL --connect-timeout 15 "$api_url" 2>/dev/null | python3 -c "
 import json, re, sys
-data = json.load(sys.stdin)
+raw = sys.stdin.read().strip()
+if not raw:
+    sys.exit(0)
+try:
+    data = json.loads(raw)
+except Exception:
+    sys.exit(0)
 pat = re.compile(sys.argv[1])
 for asset in data.get('assets', []):
     name = asset.get('name', '')
@@ -195,6 +201,18 @@ PYEOF
 
     # Garantizar que ni Quick Share ni LocalSend arranquen solos al iniciar sesión
     rm -f "${home_dir}/.config/autostart/"*quickshare*.desktop "${home_dir}/.config/autostart/"*localsend*.desktop 2>/dev/null || true
+
+    # Ahorro de ~100 MB de RAM en reposo: ocultar applets residentes de impresora y blueman
+    # (Impresoras y Bluetooth siguen 100% disponibles bajo demanda desde el menú Inicio)
+    local autostart_dir
+    for autostart_dir in "${home_dir}/.config/autostart" "/etc/skel/.config/autostart"; do
+        mkdir -p "$autostart_dir"
+        for hidden_app in print-applet.desktop blueman.desktop; do
+            printf '[Desktop Entry]\nHidden=true\n' > "${autostart_dir}/${hidden_app}"
+            chmod 0644 "${autostart_dir}/${hidden_app}"
+        done
+    done
+    chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/.config/autostart"
 
     # SSH/SFTP endurecido solo LAN
     mkdir -p /etc/ssh/sshd_config.d

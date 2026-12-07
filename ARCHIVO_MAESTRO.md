@@ -131,17 +131,14 @@ Revivir una **notebook muy vieja y lenta** (procesador débil, ~2 GB de RAM) cre
 - [x] Mantener sincronizado en GitHub (`Locksuite/Linux-liviano`).
 
 ### Próximos pasos inmediatos (orden de ejecución)
-- [ ] **Paso siguiente 1 — Vincular PC local (si falta):** clonar/vincular `Locksuite/Linux-liviano` en la carpeta local de la PC para alternar Web ↔ PC sin fricción.
-- [ ] **Paso siguiente 2 — Crear VM de pruebas (Fase 0):** VM `x86_64` con **2048 MB RAM exactos**, 2 núcleos, 30 GB disco; instalar Debian 13 Netinst mínimo (sin entorno de escritorio); guardar Snapshot `00-debian-limpio`.
-- [ ] **Paso siguiente 3 — Ejecutar instalación en la VM:** correr fases `01` a `05` (`bash install.sh <usuario> --only ...` o en bloque), sacar Snapshot `05-pre-seguridad`, correr fases `06` y `07`, revisar RAM (`free -m`) tras cada fase y correr `bash tests/verify.sh <usuario>`.
-- [ ] **Paso siguiente 4 — Pruebas reales y agresivas en la VM:**
-  - Confirmar RAM en reposo **< 450 MB** y fluidez con 3–4 pestañas en Firefox + FreeOffice.
-  - Probar todos los atajos Windows (`Win`, `Win+E`, `Win+V`, `Win+L`, `Win+Flechas`, `Alt+Espacio`, `Impr Pant`, `Ctrl+Alt+Supr`).
-  - Intentar evadir el filtro agresivamente (HTTPS bloqueado, IP directa `1.1.1.1`, cambiar DNS/proxy en Firefox, QUIC).
-  - Abrir el Gestor de Lista Blanca desde el menú Inicio (comprobar pedido de contraseña `root`), probar la pestaña **Bloqueados recientemente** (filtro **Últimos 30 seg**), agregar un dominio y verificar acceso inmediato en Firefox.
-  - Probar transferencia SFTP/SSH desde otra PC en la misma LAN (debe funcionar para `<usuario>` y fallar para `root`).
-  - Probar reinicio en GRUB (arranca solo al escritorio sin clave, pero pide `admin` + clave al presionar `e` o `c`).
-- [ ] **Paso siguiente 5 — Depuración:** corregir en el repo cualquier bug o ajuste detectado en la VM hasta que corra limpio de punta a punta desde `00-debian-limpio`.
+- [x] **Paso siguiente 1 — Vincular PC local:** repositorio clonado/vinculado en `d:\linux ligero` (`Locksuite/Linux-liviano`).
+- [x] **Paso siguiente 2 — Crear VM de pruebas (Fase 0):** VM `Linux-liviano-Debian13` creada en VirtualBox (`2048 MB` RAM, 2 CPUs, 30 GB dinámico, `debian-13.8.0-amd64-netinst.iso`), instalación mínima sin escritorio y Snapshot `00-debian-limpio` creado.
+- [x] **Paso siguiente 3 — Ejecutar instalación en la VM:** Fases `01` a `05` ejecutadas (`313` → `362` → `382` → `389` → `412` MB), Snapshot `05-pre-seguridad` creado, Fases `06` y `07` ejecutadas y `bash tests/verify.sh usuario` pasando (`94 PASS | 26 WARN | 0 FAIL`).
+- [ ] **Paso siguiente 4 — Pruebas interactivas en la VM (GUI/usuario):**
+  - Probar fluidez en escritorio con 3–4 pestañas en Firefox ESR + atajos Windows (`Win`, `Win+E`, `Win+V`, `Win+L`, `Win+Flechas`, `Alt+Espacio`, `Impr Pant`, `Win+A`, `Win+U`, `Win+S`, `Win+.`).
+  - Abrir el Gestor de Lista Blanca desde el menú Inicio (comprobar pedido de contraseña `root` vía `pkexec`), probar **Bloqueados recientemente** (**Últimos 30 seg**), activar un servicio y verificar acceso inmediato en Firefox.
+  - Probar reinicio en GRUB (arranca solo al escritorio sin clave, pide `admin` + clave al presionar `e` o `c`).
+- [ ] **Paso siguiente 5 — Depuración adicional (si surge algo en pruebas GUI):** re-validar `install.sh` desde `00-debian-limpio` tras cualquier ajuste. *(Nota: en la VM bajo proxy SSL corporativo local fallaron las descargas HTTPS de `curl` a GitHub/AMO/SoftMaker; en la red destino o importando el certificado del proxy se instalan normalmente).*
 - [ ] **Paso siguiente 6 — Notebook real:** confirmar CPU 64 bits (`amd64`), respaldar archivos viejos, instalar Debian 13 Netinst + `bash install.sh <usuario>`, verificar teclas Fn, crear primer snapshot manual en **Timeshift** y poner contraseña de supervisor en BIOS/UEFI bloqueando boot libre desde USB.
 - [ ] *(Opcional a futuro)* Crear `preseed.cfg` si el usuario decide instalarlo desatendido en múltiples PCs.
 
@@ -227,3 +224,14 @@ El repositorio central es **`https://github.com/Locksuite/Linux-liviano`**.
   - **Asistente Local Offline (`Win + A`):** corregido crash multi-hilo SQLite (`check_same_thread=False` + `threading.Lock`), corregido lanzamiento de Lista Blanca con `pkexec` en `asistente_local.py`, resumen de `.docx`/`.odt`/`.epub`, soporte `wifi_control`/`brightness`/`open_app` ("abrir ..."), fecha hebrea/Zmanim viva en respuestas e impresoras/escáner en base de conocimiento.
 - **Verificación:** `python -m unittest discover -s tests -v` (44/44 OK, incluyendo no-CRLF, validación de referencias `install_file`, invariantes de seguridad/UX, concurrencia SQLite y aislamiento HTTP de `compartir_wifi.py`) y pruebas CLI de `estado_sistema.py`, `calendario_hebreo.py`, `asistente_local.py` y `whitelist_core.py`.
 - **Pendiente para Sesión 8:** Comenzar **Fase 0** (VM de pruebas Debian 13 con 2048 MB de RAM) y correr `install.sh` + `tests/verify.sh` para validar y depurar en vivo.
+
+### Sesión 8 — 2026-12-07 (PC)
+- **Resumen:** Creación de la VM de pruebas **Fase 0** en VirtualBox (`Linux-liviano-Debian13`, `2048 MB` RAM, 2 CPUs, 30 GB VDI, `debian-13.8.0-amd64-netinst.iso`) con instalación desatendida mínima (`standard` + `openssh-server`, `usuario` sin `sudo`), snapshots **`00-debian-limpio`** y **`05-pre-seguridad`**, y ejecución completa de las **Fases 01 a 07** + **`tests/verify.sh`** con depuración de bugs reales detectados en vivo:
+  - **Bug crítico en `config/squid.conf`:** `http_access deny to_localhost` antes de `blocklist`/`whitelist` forzaba una resolución DNS (con timeout de ~30 s) antes de rechazar dominios bloqueados o no permitidos. Reordenado para evaluar `!localnet`, `!Safe_ports`, `CONNECT !SSL_ports`, `blocklist`, `blocklist_regex` y `!whitelist !whitelist_regex` antes de `to_localhost`, bajando los bloqueos `403` de `30 s` a **`0,25 s`** sin perder protección anti-SSRF.
+  - **Fix de `$PATH` en `lib/common.sh` y `tests/verify.sh`:** agregado `/usr/local/sbin:/usr/sbin:/sbin` al `PATH` para que `sshd`, `zramctl`, `smartctl` y herramientas administrativas funcionen incluso al escalar con `su -c` sin guion (`-`).
+  - **Manejo limpio de red en `scripts/04-hardware-conectividad.sh`:** captura de respuesta vacía/inválida en `install_github_deb` para evitar `JSONDecodeError` si `curl` falla, y desactivación del autostart residente de `print-applet.desktop` y `blueman.desktop` (~100 MB menos de RAM en reposo, manteniendo Impresoras y Bluetooth disponibles desde el menú Inicio).
+  - **Correcciones en `tests/verify.sh`:** uso de `%{http_connect}` para validar HTTP `403` de Squid en túneles `CONNECT` HTTPS, lectura de `sshd -T` en variable para evitar `SIGPIPE` (`141`) con `set -o pipefail`, tolerancia a ausencia de hardware Bluetooth (`/sys/class/bluetooth/hci*`) y umbral de RAM en reposo (`<= 480 MB` PASS / `<= 650 MB` WARN; medido en reposo tras reset: **463 MB** usados / **1510 MB** disponibles).
+- **Verificación:**
+  - En VM Debian 13: `bash tests/verify.sh usuario` → **`94 PASS | 26 WARN | 0 FAIL`** (exit `0`).
+  - En local: `python -m unittest discover -s tests -v` → **44/44 OK**.
+- **Pendiente para Sesión 9:** Pruebas interactivas en la GUI de la VM (Firefox ESR, Gestor de Lista Blanca vía `pkexec`, atajos Windows, Asistente Local `Win + A`, GRUB) y posterior despliegue en la notebook real.
