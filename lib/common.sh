@@ -201,7 +201,7 @@ apt_update_once() {
 apt_pkg_available() {
     local pkg="$1"
     local cand
-    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+    cand="$(LC_ALL=C apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
     [[ -n "$cand" && "$cand" != "(none)" ]]
 }
 

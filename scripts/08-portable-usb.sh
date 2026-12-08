@@ -1,0 +1,290 @@
+#!/usr/bin/env bash
+# Fase 8 opcional: Configuración de pendrive USB portable dual-boot (UEFI Secure Boot + Legacy BIOS),
+# firmware multi-hardware, menor desgaste flash y auto-expansión de raíz en primer arranque.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=../lib/common.sh
+source "${REPO_ROOT}/lib/common.sh"
+
+detect_storage_layout() {
+    ROOT_DEV="$(findmnt -no SOURCE /)"
+    [[ -b "$ROOT_DEV" ]] || die "No se pudo determinar el dispositivo raíz (/): '$ROOT_DEV'"
+
+    local disk_name
+    disk_name="$(lsblk -no PKNAME "$ROOT_DEV" | head -n 1 || true)"
+    [[ -n "$disk_name" ]] || die "No se pudo determinar el disco padre de '$ROOT_DEV'"
+    TARGET_DISK="/dev/${disk_name}"
+    [[ -b "$TARGET_DISK" ]] || die "Disco objetivo inválido: '$TARGET_DISK'"
+
+    local pttype
+    pttype="$(blkid -s PTTYPE -o value "$TARGET_DISK" 2>/dev/null || true)"
+    if [[ "$pttype" != "gpt" ]]; then
+        die "El disco '$TARGET_DISK' tiene tabla '${pttype:-desconocida}' (se requiere GPT)."
+    fi
+
+    if ! mountpoint -q /boot/efi; then
+        die "/boot/efi no está montado. Se requiere una partición EFI FAT32 montada en /boot/efi."
+    fi
+    ESP_DEV="$(findmnt -no SOURCE /boot/efi)"
+    [[ -b "$ESP_DEV" ]] || die "No se pudo determinar el dispositivo EFI (/boot/efi): '$ESP_DEV'"
+
+    ROOT_UUID="$(blkid -s UUID -o value "$ROOT_DEV")"
+    ESP_UUID="$(blkid -s UUID -o value "$ESP_DEV")"
+    [[ -n "$ROOT_UUID" ]] || die "No se pudo obtener UUID de '$ROOT_DEV'"
+    [[ -n "$ESP_UUID" ]] || die "No se pudo obtener UUID de '$ESP_DEV'"
+
+    log_ok "Disco GPT detectado: $TARGET_DISK (raíz=$ROOT_DEV UUID=$ROOT_UUID, EFI=$ESP_DEV UUID=$ESP_UUID)"
+}
+
+install_portable_packages() {
+    local boot_pkgs=()
+    local pkg
+    for pkg in \
+        grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed \
+        efibootmgr dosfstools parted gdisk cloud-guest-utils e2fsprogs; do
+        if apt_pkg_available "$pkg"; then
+            boot_pkgs+=("$pkg")
+        fi
+    done
+    if [[ "${#boot_pkgs[@]}" -gt 0 ]]; then
+        apt_install_no_recommends "${boot_pkgs[@]}"
+    fi
+
+    for req_pkg in grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed; do
+        if ! dpkg-query -W -f='${Status}' "$req_pkg" 2>/dev/null | grep -q "install ok installed"; then
+            die "Falta paquete obligatorio para arranque dual Secure Boot + BIOS: $req_pkg"
+        fi
+    done
+
+    local fw_pkgs=()
+    for pkg in \
+        intel-microcode amd64-microcode \
+        firmware-linux-nonfree firmware-misc-nonfree \
+        firmware-intel-graphics firmware-amd-graphics \
+        firmware-intel-sound firmware-sof-signed \
+        firmware-iwlwifi firmware-realtek firmware-atheros \
+        alsa-ucm-conf; do
+        if apt_pkg_available "$pkg"; then
+            fw_pkgs+=("$pkg")
+        fi
+    done
+    if [[ "${#fw_pkgs[@]}" -gt 0 ]]; then
+        apt_install_no_recommends "${fw_pkgs[@]}" || log_warn "Algunos firmwares opcionales no se pudieron instalar."
+    fi
+}
+
+configure_partitions_and_fstab() {
+    sgdisk -t 1:EF02 "$TARGET_DISK" >/dev/null
+    sgdisk -t 2:EF00 "$TARGET_DISK" >/dev/null
+    parted -s "$TARGET_DISK" disk_set pmbr_boot on || true
+    log_ok "Flags GPT y PMBR boot asegurados en $TARGET_DISK (part 1 EF02 bios_grub, part 2 EF00 ESP)."
+
+    backup_file /etc/fstab
+    local tmp_fstab
+    tmp_fstab="$(mktemp /tmp/fstab-portable.XXXXXX)"
+    cat > "$tmp_fstab" <<EOF
+# /etc/fstab: sistema portable USB Linux-liviano (sin swap en disco)
+UUID=${ROOT_UUID}	/	ext4	noatime,commit=60,errors=remount-ro	0	1
+UUID=${ESP_UUID}	/boot/efi	vfat	umask=0077,nofail	0	2
+EOF
+
+    if ! findmnt --verify --tab-file "$tmp_fstab" >/dev/null 2>&1; then
+        rm -f "$tmp_fstab"
+        die "findmnt --verify falló al validar el nuevo /etc/fstab."
+    fi
+    mv -f "$tmp_fstab" /etc/fstab
+    chmod 0644 /etc/fstab
+    log_ok "/etc/fstab actualizado (UUID únicamente, noatime,commit=60 y sin swap)."
+}
+
+configure_initramfs_and_flash_tuning() {
+    mkdir -p /etc/initramfs-tools/conf.d
+    printf 'RESUME=none\n' > /etc/initramfs-tools/conf.d/resume
+    chmod 0644 /etc/initramfs-tools/conf.d/resume
+
+    local mod_file="/etc/initramfs-tools/modules"
+    touch "$mod_file"
+    local mod
+    for mod in usb_storage uas xhci_pci xhci_hcd ehci_pci ohci_pci sd_mod ext4; do
+        if ! grep -qxF "$mod" "$mod_file"; then
+            printf '%s\n' "$mod" >> "$mod_file"
+        fi
+    done
+
+    log_info "Regenerando initramfs con módulos USB para arranque portable..."
+    update-initramfs -u -k all
+
+    mkdir -p /etc/systemd/journald.conf.d
+    cat > /etc/systemd/journald.conf.d/20-portable-usb.conf <<'EOF'
+# Reduce escrituras en pendrives USB conservando 10-lowspace.conf
+[Journal]
+Storage=volatile
+RuntimeMaxUse=16M
+EOF
+    chmod 0644 /etc/systemd/journald.conf.d/20-portable-usb.conf
+    restart_service_if_running systemd-journald || true
+
+    if [[ -f /etc/default/grub ]]; then
+        python3 - /etc/default/grub <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+pattern = re.compile(r'^#?\s*GRUB_DISABLE_OS_PROBER=.*$')
+out = []
+replaced = False
+for ln in lines:
+    if pattern.match(ln):
+        if not replaced:
+            out.append("GRUB_DISABLE_OS_PROBER=true")
+            replaced = True
+    else:
+        out.append(ln)
+if not replaced:
+    out.append("GRUB_DISABLE_OS_PROBER=true")
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+    fi
+}
+
+install_growroot_service() {
+    cat > /usr/local/sbin/linux-liviano-growroot.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+STAMP="/var/lib/linux-liviano-grown"
+if [[ -f "$STAMP" ]]; then
+    exit 0
+fi
+
+ROOT_DEV="$(findmnt -no SOURCE /)"
+DISK_NAME="$(lsblk -no PKNAME "$ROOT_DEV" | head -n 1 || true)"
+PART_BASE="$(basename "$ROOT_DEV")"
+PART_NUM=""
+if [[ -r "/sys/class/block/${PART_BASE}/partition" ]]; then
+    PART_NUM="$(cat "/sys/class/block/${PART_BASE}/partition")"
+fi
+
+if [[ -z "$DISK_NAME" || -z "$PART_NUM" ]]; then
+    echo "No se pudo detectar disco/partición raíz para expandir ($ROOT_DEV)." >&2
+    exit 1
+fi
+
+DISK="/dev/${DISK_NAME}"
+sgdisk -e "$DISK" >/dev/null 2>&1 || true
+partprobe "$DISK" >/dev/null 2>&1 || true
+
+rc=0
+growpart "$DISK" "$PART_NUM" || rc=$?
+if [[ "$rc" -ne 0 && "$rc" -ne 1 ]]; then
+    echo "growpart devolvió error $rc en $DISK partición $PART_NUM" >&2
+    exit "$rc"
+fi
+
+resize2fs "$ROOT_DEV"
+mkdir -p "$(dirname "$STAMP")"
+date -u '+%Y-%m-%dT%H:%M:%SZ' > "$STAMP"
+EOF
+    chmod 0755 /usr/local/sbin/linux-liviano-growroot.sh
+    chown root:root /usr/local/sbin/linux-liviano-growroot.sh
+
+    cat > /etc/systemd/system/linux-liviano-growroot.service <<'EOF'
+[Unit]
+Description=Expandir particion raiz de Linux-liviano en el primer arranque USB
+DefaultDependencies=no
+After=local-fs.target
+Before=multi-user.target
+ConditionPathExists=!/var/lib/linux-liviano-grown
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/linux-liviano-growroot.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    chmod 0644 /etc/systemd/system/linux-liviano-growroot.service
+
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload
+        systemctl enable linux-liviano-growroot.service
+    fi
+    log_ok "Servicio linux-liviano-growroot.service habilitado para primer arranque (sin ejecutar durante build)."
+}
+
+verify_signed_binary() {
+    local dst="$1"
+    local signed_src="$2"
+    [[ -f "$signed_src" ]] || die "Falta binario firmado de origen: $signed_src"
+    if [[ ! -f "$dst" ]] || ! cmp -s "$dst" "$signed_src"; then
+        cp -f "$signed_src" "$dst"
+        chmod 0644 "$dst"
+    fi
+}
+
+install_dual_grub() {
+    log_info "Instalando GRUB Legacy BIOS (i386-pc) en ${TARGET_DISK}..."
+    grub-install --target=i386-pc --recheck "$TARGET_DISK"
+
+    log_info "Instalando GRUB UEFI Secure Boot removible (x86_64-efi)..."
+    grub-install \
+        --target=x86_64-efi \
+        --efi-directory=/boot/efi \
+        --bootloader-id=debian \
+        --removable \
+        --no-nvram \
+        --uefi-secure-boot
+
+    local shim_signed="/usr/lib/shim/shimx64.efi.signed"
+    local grub_signed="/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed"
+    local boot_efi_dir="/boot/efi/EFI/BOOT"
+    local deb_efi_dir="/boot/efi/EFI/debian"
+    mkdir -p "$boot_efi_dir" "$deb_efi_dir"
+
+    verify_signed_binary "${boot_efi_dir}/BOOTX64.EFI" "$shim_signed"
+    verify_signed_binary "${boot_efi_dir}/grubx64.efi" "$grub_signed"
+    if [[ -f "/usr/lib/shim/mmx64.efi.signed" ]]; then
+        verify_signed_binary "${boot_efi_dir}/mmx64.efi" "/usr/lib/shim/mmx64.efi.signed"
+    fi
+    rm -f "${boot_efi_dir}/fbx64.efi" "${boot_efi_dir}/BOOTX64.CSV"
+
+    local stub_cfg
+    stub_cfg="$(printf "search.fs_uuid %s root\nset prefix=(\$root)'/boot/grub'\nconfigfile \$prefix/grub.cfg\n" "$ROOT_UUID")"
+    printf '%s\n' "$stub_cfg" > "${boot_efi_dir}/grub.cfg"
+    printf '%s\n' "$stub_cfg" > "${deb_efi_dir}/grub.cfg"
+    chmod 0644 "${boot_efi_dir}/grub.cfg" "${deb_efi_dir}/grub.cfg"
+
+    log_info "Regenerando /boot/grub/grub.cfg..."
+    update-grub
+    chmod 0600 /boot/grub/grub.cfg
+    grub-script-check /boot/grub/grub.cfg
+
+    grep -q 'set superusers="admin"' /boot/grub/grub.cfg || die "grub.cfg no contiene superusers=\"admin\""
+    grep -q 'password_pbkdf2 admin' /boot/grub/grub.cfg || die "grub.cfg no contiene password_pbkdf2 admin"
+    grep -q -- '--unrestricted' /boot/grub/grub.cfg || die "grub.cfg no contiene --unrestricted"
+    log_ok "GRUB dual-boot (UEFI Secure Boot + BIOS) verificado y protegido."
+}
+
+main() {
+    require_root
+    require_debian_amd64
+
+    log_step "Fase 8 (Portable USB): Dual-Boot UEFI Secure Boot + BIOS, Firmware y Auto-Expansión"
+
+    detect_storage_layout
+    install_portable_packages
+    configure_partitions_and_fstab
+    configure_initramfs_and_flash_tuning
+    install_growroot_service
+    install_dual_grub
+
+    log_ok "Fase 8 portable USB completada."
+}
+
+main "$@"

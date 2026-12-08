@@ -17,6 +17,10 @@ download_firefox_extension() {
     local tmp="${dest}.tmp"
 
     mkdir -p "$(dirname "$dest")"
+    if [[ -f "$dest" ]] && python3 -m zipfile -t "$dest" >/dev/null 2>&1; then
+        chmod 0644 "$dest"
+        return 0
+    fi
     if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp" "$url" && python3 -m zipfile -t "$tmp" >/dev/null 2>&1; then
         mv -f "$tmp" "$dest"
         chmod 0644 "$dest"

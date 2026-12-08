@@ -175,8 +175,16 @@ main() {
     enable_service_now ssh
 
     # open-quickshare y LocalSend (uso bajo demanda, 0 MB RAM en reposo)
-    install_github_deb "ignotusbucius/open-quickshare" 'open-quickshare_.*_(x86_64|amd64)\.deb$' "open-quickshare" || true
-    install_github_deb "localsend/localsend" 'LocalSend-.*-linux-(x86-64|x86_64|amd64)\.deb$' "LocalSend" || true
+    if command -v rquickshare >/dev/null 2>&1 || dpkg-query -W -f='${Status}' open-quickshare 2>/dev/null | grep -q "install ok installed"; then
+        log_ok "open-quickshare ya está instalado."
+    else
+        install_github_deb "ignotusbucius/open-quickshare" 'open-quickshare_.*_(x86_64|amd64)\.deb$' "open-quickshare" || true
+    fi
+    if command -v localsend_app >/dev/null 2>&1 || dpkg-query -W -f='${Status}' localsend 2>/dev/null | grep -q "install ok installed"; then
+        log_ok "LocalSend ya está instalado."
+    else
+        install_github_deb "localsend/localsend" 'LocalSend-.*-linux-(x86-64|x86_64|amd64)\.deb$' "LocalSend" || true
+    fi
 
     # Fijar puerto LAN 51812 para open-quickshare compatible con nftables
     local oqs_dir="${home_dir}/.local/share/com.github.ignotusbucius.openquickshare"
