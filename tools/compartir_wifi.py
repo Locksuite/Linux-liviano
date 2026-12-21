@@ -288,27 +288,26 @@ def launch_gui(
 ) -> int:
     root = tk.Tk()
     root.title("Centro Wi-Fi y Códigos QR — Linux Liviano")
-    root.geometry("560x620")
-    root.minsize(480, 540)
+    ui_theme.fit_window(root, 580, 550, min_w=495, min_h=475)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
     ui_theme.make_header(
         root,
         "Centro Wi-Fi y Códigos QR",
-        "Pasá archivos sin cables al celular, creá o leé códigos QR 100% offline",
+        "Compartí archivos en LAN, creá o leé QR offline",
         icon="📶",
     )
 
     status_var = tk.StringVar(value="Listo.")
 
     nb = ttk.Notebook(root)
-    nb.pack(fill=tk.BOTH, expand=True, padx=14, pady=(12, 8))
+    nb.pack(fill=tk.BOTH, expand=True, padx=12, pady=(10, 6))
 
-    tab_wifi = tk.Frame(nb, bg=ui_theme.BG_APP, padx=10, pady=10)
-    tab_qr = tk.Frame(nb, bg=ui_theme.BG_APP, padx=10, pady=10)
-    tab_read = tk.Frame(nb, bg=ui_theme.BG_APP, padx=10, pady=10)
-    nb.add(tab_wifi, text="📡 Compartir por Wi-Fi")
+    tab_wifi = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
+    tab_qr = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
+    tab_read = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
+    nb.add(tab_wifi, text="📡 Wi-Fi LAN")
     nb.add(tab_qr, text="➕ Crear QR")
     nb.add(tab_read, text="📷 Leer QR")
 
@@ -358,12 +357,12 @@ def launch_gui(
 
     tk.Label(
         in1,
-        text="🔒 Solo red local Wi-Fi (puerto 8088). Bloqueado en internet por firewall y no permite salir de la lista blanca.",
+        text="🔒 Solo red local Wi-Fi (puertos 8088-8090). Bloqueado en internet por firewall.",
         bg=ui_theme.BG_CARD,
         fg=ui_theme.FG_MUTED,
         font=(ui_theme.FONT_UI, 8),
         anchor="w",
-        wraplength=500,
+        wraplength=390,
         justify=tk.LEFT,
     ).pack(fill=tk.X, pady=(0, 8))
 
@@ -397,21 +396,27 @@ def launch_gui(
         serve_dir, _ = build_share_target(target, lan_ip, preferred_port)
         handler = partial(RestrictedShareHandler, directory=str(serve_dir), single_file=single_file)
 
+        candidate_ports = (8088, 8089, 8090) if preferred_port == 8088 else (preferred_port,)
+        srv: ReusableTCPServer | None = None
         bound_port = preferred_port
-        try:
-            srv = ReusableTCPServer(("0.0.0.0", preferred_port), handler)
-        except OSError as exc:
-            if preferred_port == 0:
-                srv = ReusableTCPServer(("0.0.0.0", 0), handler)
-                bound_port = srv.server_address[1]
-            else:
-                messagebox.showwarning(
-                    f"Puerto {preferred_port} ocupado",
-                    f"El puerto LAN {preferred_port} ya está en uso (por ejemplo, en otra ventana abierta de Compartir Wi-Fi).\n\n"
-                    f"Cerrá la otra instancia para que el firewall permita la conexión desde el celular.\n({exc})",
-                    parent=root,
-                )
-                return
+        last_exc: OSError | None = None
+        for cand_port in candidate_ports:
+            try:
+                srv = ReusableTCPServer(("0.0.0.0", cand_port), handler)
+                bound_port = srv.server_address[1] if cand_port == 0 else cand_port
+                break
+            except OSError as exc:
+                last_exc = exc
+
+        if srv is None:
+            ports_desc = "8088-8090" if preferred_port == 8088 else str(preferred_port)
+            messagebox.showwarning(
+                f"Puerto {ports_desc} ocupado",
+                f"El puerto LAN {ports_desc} ya está en uso (por ejemplo, en otra ventana abierta de Compartir Wi-Fi).\n\n"
+                f"Cerrá la otra instancia para que el firewall permita la conexión desde el celular.\n({last_exc})",
+                parent=root,
+            )
+            return
 
         _, url = build_share_target(target, lan_ip, bound_port)
         with server_lock:
@@ -443,9 +448,9 @@ def launch_gui(
 
     btn_row = tk.Frame(in1, bg=ui_theme.BG_CARD)
     btn_row.pack(fill=tk.X)
-    ui_theme.make_button(btn_row, "📁 Elegir Carpeta...", pick_folder, variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(btn_row, "📄 Elegir Archivo...", pick_file, variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(btn_row, "▶ Iniciar / Reiniciar", start_sharing, variant="success").pack(side=tk.RIGHT)
+    ui_theme.make_button(btn_row, "📁 Carpeta...", pick_folder, variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(btn_row, "📄 Archivo...", pick_file, variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(btn_row, "▶ Iniciar", start_sharing, variant="success", padx=10, pady=4, font_size=8).pack(side=tk.RIGHT)
 
     # --- Pestaña 2: Crear QR offline ---
     card2, in2 = ui_theme.make_card(tab_qr, padx=14, pady=12)
@@ -515,26 +520,26 @@ def launch_gui(
 
     qr_btns = tk.Frame(in2, bg=ui_theme.BG_CARD)
     qr_btns.pack(fill=tk.X)
-    ui_theme.make_button(qr_btns, "Generar QR", make_text_qr, variant="primary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(qr_btns, "📶 QR de Red Wi-Fi...", fill_wifi_qr, variant="secondary").pack(side=tk.LEFT)
-    ui_theme.make_button(qr_btns, "💾 Guardar PNG...", save_text_qr, variant="success").pack(side=tk.RIGHT)
+    ui_theme.make_button(qr_btns, "Generar QR", make_text_qr, variant="primary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(qr_btns, "📶 QR Wi-Fi", fill_wifi_qr, variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT)
+    ui_theme.make_button(qr_btns, "💾 Guardar", save_text_qr, variant="success", padx=8, pady=4, font_size=8).pack(side=tk.RIGHT)
 
     # --- Pestaña 3: Leer QR desde pantalla, imagen o cámara ---
-    card3, in3 = ui_theme.make_card(tab_read, padx=14, pady=12)
+    card3, in3 = ui_theme.make_card(tab_read, padx=12, pady=10)
     card3.pack(fill=tk.BOTH, expand=True)
 
     tk.Label(in3, text="Decodificar QR o código de barras sin internet:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(anchor="w")
-    tk.Label(in3, text="Podés capturar un QR de la pantalla, abrir una imagen o usar la cámara web.", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(anchor="w", pady=(2, 10))
+    tk.Label(in3, text="Podés capturar un QR de la pantalla, abrir una imagen o usar la cámara web.", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=390, justify=tk.LEFT).pack(anchor="w", pady=(2, 8))
 
     read_btns = tk.Frame(in3, bg=ui_theme.BG_CARD)
-    read_btns.pack(fill=tk.X, pady=(0, 10))
+    read_btns.pack(fill=tk.X, pady=(0, 8))
 
-    decoded_txt = tk.Text(in3, height=9, font=(ui_theme.FONT_UI, 10), bg=ui_theme.BG_PAGE, fg=ui_theme.FG_TITLE, wrap=tk.WORD, bd=1, relief=tk.SOLID)
-    decoded_txt.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+    decoded_txt = tk.Text(in3, width=40, height=7, font=(ui_theme.FONT_UI, 10), bg=ui_theme.BG_PAGE, fg=ui_theme.FG_TITLE, wrap=tk.WORD, bd=1, relief=tk.SOLID)
+    ui_theme.attach_scrollbars(in3, decoded_txt).pack(fill=tk.BOTH, expand=True, pady=(0, 8))
 
     read_actions = tk.Frame(in3, bg=ui_theme.BG_CARD)
     read_actions.pack(fill=tk.X)
-    open_url_btn = ui_theme.make_button(read_actions, "🌐 Abrir enlace en navegador", lambda: open_decoded_url(), variant="primary")
+    open_url_btn = ui_theme.make_button(read_actions, "🌐 Abrir enlace", lambda: open_decoded_url(), variant="primary", padx=8, pady=4, font_size=8)
 
     def set_decoded_result(ok: bool, text: str) -> None:
         decoded_txt.delete("1.0", tk.END)
@@ -611,14 +616,14 @@ def launch_gui(
                 res_pair = (False, f"No se pudo abrir la cámara: {exc}")
             try:
                 root.after(0, lambda: set_decoded_result(res_pair[0], res_pair[1]))
-            except tk.TclError:
+            except (RuntimeError, tk.TclError):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
 
-    ui_theme.make_button(read_btns, "📷 Capturar de pantalla", read_from_screen, variant="primary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(read_btns, "🖼️ Abrir imagen...", lambda: read_from_image(None), variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(read_btns, "🎥 Cámara", read_from_camera, variant="secondary").pack(side=tk.LEFT)
+    ui_theme.make_button(read_btns, "📷 Pantalla", read_from_screen, variant="primary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(read_btns, "🖼️ Imagen...", lambda: read_from_image(None), variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(read_btns, "🎥 Cámara", read_from_camera, variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT)
 
     ui_theme.make_button(
         read_actions,
@@ -633,7 +638,7 @@ def launch_gui(
         root.destroy()
 
     bottom = tk.Frame(root, bg=ui_theme.BG_PAGE, padx=14, pady=8)
-    bottom.pack(fill=tk.X)
+    bottom.pack(fill=tk.X, side=tk.BOTTOM, before=nb)
     tk.Label(bottom, textvariable=status_var, bg=ui_theme.BG_PAGE, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), anchor="w").pack(side=tk.LEFT, fill=tk.X, expand=True)
     ui_theme.make_button(bottom, "Detener y cerrar", on_close, variant="secondary", padx=12, pady=5).pack(side=tk.RIGHT)
 

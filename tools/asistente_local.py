@@ -135,8 +135,7 @@ class AssistantWindow:
 
         self.root = tk.Tk()
         self.root.title("Asistente Local Offline (Win + A)")
-        self.root.geometry("760x560")
-        self.root.minsize(620, 440)
+        ui_theme.fit_window(self.root, 760, 540, min_w=620, min_h=470)
         self.root.configure(bg=BG_PAGE)
 
         # Cargar ícono de ventana si existe SVG/PNG compatible o fallback silencioso
@@ -171,12 +170,12 @@ class AssistantWindow:
 
     def _build_ui(self) -> None:
         # Cabecera oscura con logo estilo Gemini
-        header = tk.Frame(self.root, bg=BG_DARK, padx=16, pady=12)
+        header = tk.Frame(self.root, bg=BG_DARK, padx=14, pady=10)
         header.pack(fill=tk.X)
 
-        logo = tk.Canvas(header, width=36, height=36, bg=BG_DARK, highlightthickness=0)
+        logo = tk.Canvas(header, width=34, height=34, bg=BG_DARK, highlightthickness=0)
         logo.pack(side=tk.LEFT, padx=(0, 10))
-        draw_gemini_spark(logo, 36)
+        draw_gemini_spark(logo, 34)
 
         title_box = tk.Frame(header, bg=BG_DARK)
         title_box.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -190,16 +189,16 @@ class AssistantWindow:
         ).pack(fill=tk.X)
         tk.Label(
             title_box,
-            text="0 MB en reposo • Busca y ordena archivos, ajusta XFCE y resuelve dudas sin internet",
+            text="0 MB en reposo • Busca archivos, ordena Descargas y ayuda offline",
             fg="#94A3B8",
             bg=BG_DARK,
-            font=("Sans", 9),
+            font=("Sans", 8),
             anchor="w",
         ).pack(fill=tk.X)
 
         ui_theme.make_button(
             header,
-            "🧰 Centro de Utilidades",
+            "🧰 Utilidades",
             lambda: _run_safe_command(["centro-utilidades"]),
             variant="secondary",
             padx=10,
@@ -208,15 +207,15 @@ class AssistantWindow:
         ).pack(side=tk.RIGHT, padx=(8, 0))
 
         # Barra de consulta
-        search_frame = tk.Frame(self.root, bg=BG_PAGE, padx=14, pady=10)
+        search_frame = tk.Frame(self.root, bg=BG_PAGE, padx=14, pady=8)
         search_frame.pack(fill=tk.X)
 
         self.query_var = tk.StringVar()
-        self.entry = ttk.Entry(search_frame, textvariable=self.query_var, font=("Sans", 11))
-        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
+        self.entry = ttk.Entry(search_frame, textvariable=self.query_var, font=("Sans", 10))
+        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4)
         self.entry.bind("<Return>", lambda _e: self.run_query())
 
-        self.ask_btn = ui_theme.make_button(search_frame, "Consultar", self.run_query, variant="primary", padx=14, pady=6, font_size=9)
+        self.ask_btn = ui_theme.make_button(search_frame, "Consultar", self.run_query, variant="primary", padx=12, pady=5, font_size=9)
         self.ask_btn.pack(side=tk.LEFT, padx=(8, 0))
 
         # Chips rápidos de 1 clic (2 filas de 4 para evitar recortes en fuentes grandes)
@@ -252,8 +251,8 @@ class AssistantWindow:
             btn.grid(row=row_i, column=col_i, sticky="ew", padx=2, pady=2)
 
         # Tarjeta principal de respuesta
-        card = tk.Frame(self.root, bg=BG_CARD, bd=1, relief=tk.SOLID, padx=14, pady=12)
-        card.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 8))
+        card = tk.Frame(self.root, bg=BG_CARD, bd=1, relief=tk.SOLID, padx=14, pady=10)
+        card.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 6))
 
         self.res_title_var = tk.StringVar()
         tk.Label(
@@ -273,9 +272,14 @@ class AssistantWindow:
             font=("Sans", 9),
             justify=tk.LEFT,
             anchor="w",
-            wraplength=690,
+            wraplength=560,
         )
-        self.res_summary.pack(fill=tk.X, pady=(4, 8))
+        self.res_summary.pack(fill=tk.X, pady=(4, 6))
+        card.bind(
+            "<Configure>",
+            lambda e: self.res_summary.configure(wraplength=max(320, e.width - 34)),
+            add="+",
+        )
 
         # Lista de ítems / vista previa
         list_wrap = tk.Frame(card, bg=BG_CARD)

@@ -105,7 +105,10 @@ main() {
                 exit 1
             fi
             notify_user "OCR en curso" "Leyendo hasta las primeras 10 páginas del PDF..."
-            pdftoppm -png -r 200 -f 1 -l 10 "$input_file" "${tmp_dir}/page"
+            if ! pdftoppm -png -r 200 -f 1 -l 10 "$input_file" "${tmp_dir}/page" >/dev/null 2>&1; then
+                notify_user "OCR PDF" "No se pudo leer el PDF (puede estar dañado o protegido con clave)."
+                exit 1
+            fi
             local page_txt=""
             for p in "${tmp_dir}"/page*.png; do
                 [[ -f "$p" ]] || continue

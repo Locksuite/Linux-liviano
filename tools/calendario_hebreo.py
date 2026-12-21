@@ -623,8 +623,7 @@ def detect_default_coords() -> tuple[str, float, float, float, int]:
 def launch_gui() -> int:
     root = tk.Tk()
     root.title("Calendario Hebreo y Zmanim Offline — Linux Liviano")
-    root.geometry("920x640")
-    root.minsize(760, 540)
+    ui_theme.fit_window(root, 900, 550, min_w=720, min_h=470)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
@@ -648,15 +647,15 @@ def launch_gui() -> int:
 
     city_var = tk.StringVar(value=city_name)
 
-    main = tk.Frame(root, bg=ui_theme.BG_APP, padx=14, pady=12)
+    main = tk.Frame(root, bg=ui_theme.BG_APP, padx=10, pady=8)
     main.pack(fill=tk.BOTH, expand=True)
 
     # Columna izquierda: Calendario mensual
     left = tk.Frame(main, bg=ui_theme.BG_APP)
-    left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+    left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 8))
 
-    nav_card, nav_in = ui_theme.make_card(left, padx=12, pady=10)
-    nav_card.pack(fill=tk.X, pady=(0, 8))
+    nav_card, nav_in = ui_theme.make_card(left, padx=8, pady=7)
+    nav_card.pack(fill=tk.X, pady=(0, 6))
 
     month_title_var = tk.StringVar()
     he_month_sub_var = tk.StringVar()
@@ -680,24 +679,24 @@ def launch_gui() -> int:
         render_calendar()
         render_day_details()
 
-    ui_theme.make_button(nav_in, "◀ Mes ant.", lambda: shift_month(-1), variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT)
+    ui_theme.make_button(nav_in, "◀ Ant.", lambda: shift_month(-1), variant="secondary", padx=7, pady=4, font_size=8).pack(side=tk.LEFT)
     title_center = tk.Frame(nav_in, bg=ui_theme.BG_CARD)
-    title_center.pack(side=tk.LEFT, fill=tk.X, expand=True)
-    tk.Label(title_center, textvariable=month_title_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 11, "bold")).pack()
-    tk.Label(title_center, textvariable=he_month_sub_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack()
-    ui_theme.make_button(nav_in, "Hoy", go_today, variant="primary", padx=8, pady=4, font_size=8).pack(side=tk.RIGHT, padx=(4, 0))
-    ui_theme.make_button(nav_in, "Mes sig. ▶", lambda: shift_month(1), variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.RIGHT)
+    title_center.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+    tk.Label(title_center, textvariable=month_title_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 10, "bold")).pack()
+    tk.Label(title_center, textvariable=he_month_sub_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 7)).pack()
+    ui_theme.make_button(nav_in, "Hoy", go_today, variant="primary", padx=7, pady=4, font_size=8).pack(side=tk.RIGHT, padx=(4, 0))
+    ui_theme.make_button(nav_in, "Sig. ▶", lambda: shift_month(1), variant="secondary", padx=7, pady=4, font_size=8).pack(side=tk.RIGHT)
 
-    cal_card, cal_in = ui_theme.make_card(left, padx=8, pady=8)
+    cal_card, cal_in = ui_theme.make_card(left, padx=5, pady=5)
     cal_card.pack(fill=tk.BOTH, expand=True)
 
     # Columna derecha: Detalles del día + Zmanim + Conversor
-    right = tk.Frame(main, bg=ui_theme.BG_APP, width=360)
+    right = tk.Frame(main, bg=ui_theme.BG_APP, width=305)
     right.pack(side=tk.RIGHT, fill=tk.BOTH)
     right.pack_propagate(False)
 
-    day_card, day_in = ui_theme.make_card(right, padx=14, pady=12)
-    day_card.pack(fill=tk.X, pady=(0, 8))
+    day_card, day_in = ui_theme.make_card(right, padx=10, pady=8)
+    day_card.pack(fill=tk.X, pady=(0, 6))
 
     sel_greg_var = tk.StringVar()
     sel_heb_var = tk.StringVar()
@@ -705,29 +704,29 @@ def launch_gui() -> int:
     sel_hol_var = tk.StringVar()
 
     tk.Label(day_in, textvariable=sel_greg_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(anchor="w")
-    tk.Label(day_in, textvariable=sel_heb_var, bg=ui_theme.BG_CARD, fg=ui_theme.BG_PRIMARY, font=(ui_theme.FONT_UI, 12, "bold")).pack(anchor="w", pady=(2, 4))
-    tk.Label(day_in, textvariable=sel_parasha_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(anchor="w")
-    tk.Label(day_in, textvariable=sel_hol_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_WARN, font=(ui_theme.FONT_UI, 9, "bold"), wraplength=320, justify=tk.LEFT).pack(anchor="w", pady=(3, 0))
+    tk.Label(day_in, textvariable=sel_heb_var, bg=ui_theme.BG_CARD, fg=ui_theme.BG_PRIMARY, font=(ui_theme.FONT_UI, 10, "bold"), wraplength=280, justify=tk.LEFT).pack(anchor="w", pady=(2, 3))
+    tk.Label(day_in, textvariable=sel_parasha_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 8, "bold"), wraplength=280, justify=tk.LEFT).pack(anchor="w")
+    tk.Label(day_in, textvariable=sel_hol_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_WARN, font=(ui_theme.FONT_UI, 8, "bold"), wraplength=280, justify=tk.LEFT).pack(anchor="w", pady=(2, 0))
 
-    zman_card, zman_in = ui_theme.make_card(right, padx=12, pady=10)
-    zman_card.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
+    zman_card, zman_in = ui_theme.make_card(right, padx=8, pady=7)
+    zman_card.pack(fill=tk.BOTH, expand=True, pady=(0, 6))
 
     z_top = tk.Frame(zman_in, bg=ui_theme.BG_CARD)
-    z_top.pack(fill=tk.X, pady=(0, 6))
-    ttk.Combobox(z_top, textvariable=city_var, values=city_options, state="readonly", width=20).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+    z_top.pack(fill=tk.X, pady=(0, 5))
+    ttk.Combobox(z_top, textvariable=city_var, values=city_options, state="readonly", width=18).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
     ttk.Checkbutton(z_top, text="Israel", variable=israel_var, command=lambda: (render_calendar(), render_day_details())).pack(side=tk.RIGHT)
 
-    tree_z = ttk.Treeview(zman_in, columns=("name", "time"), show="headings", height=11)
+    tree_z = ttk.Treeview(zman_in, columns=("name", "time"), show="headings", height=5)
     tree_z.heading("name", text="Zman / Horario")
     tree_z.heading("time", text="Hora")
-    tree_z.column("name", width=230)
-    tree_z.column("time", width=75, anchor=tk.E)
-    tree_z.pack(fill=tk.BOTH, expand=True)
+    tree_z.column("name", width=185)
+    tree_z.column("time", width=60, anchor=tk.E)
+    ui_theme.attach_scrollbars(zman_in, tree_z).pack(fill=tk.BOTH, expand=True)
 
     # Conversor rápido abajo
-    conv_card, conv_in = ui_theme.make_card(right, padx=12, pady=8)
-    conv_card.pack(fill=tk.X)
-    tk.Label(conv_in, text="Ir a fecha gregoriana (AAAA-MM-DD):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 8, "bold")).pack(anchor="w", pady=(0, 4))
+    conv_card, conv_in = ui_theme.make_card(right, padx=8, pady=6)
+    conv_card.pack(fill=tk.X, side=tk.BOTTOM, before=zman_card)
+    tk.Label(conv_in, text="Ir a fecha (AAAA-MM-DD):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 8, "bold")).pack(anchor="w", pady=(0, 3))
     conv_row = tk.Frame(conv_in, bg=ui_theme.BG_CARD)
     conv_row.pack(fill=tk.X)
     jump_var = tk.StringVar(value=today.isoformat())
@@ -744,11 +743,11 @@ def launch_gui() -> int:
         render_calendar()
         render_day_details()
 
-    ui_theme.make_button(conv_row, "Ver fecha", jump_to_date, variant="primary", padx=10, pady=4, font_size=8).pack(side=tk.RIGHT)
+    ui_theme.make_button(conv_row, "Ir", jump_to_date, variant="primary", padx=10, pady=3, font_size=8).pack(side=tk.RIGHT)
     jump_entry.bind("<Return>", lambda _e: jump_to_date())
 
     SPANISH_MONTHS = ["", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-    SPANISH_DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+    SPANISH_DAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"]
 
     def render_calendar() -> None:
         for w in cal_in.winfo_children():
@@ -771,7 +770,7 @@ def launch_gui() -> int:
         for c_idx in range(7):
             cal_in.columnconfigure(c_idx, weight=1, uniform="cal")
             hdr_fg = ui_theme.BG_PRIMARY if c_idx == 5 else ui_theme.FG_MUTED
-            tk.Label(cal_in, text=SPANISH_DAYS[c_idx], bg=ui_theme.BG_CARD, fg=hdr_fg, font=(ui_theme.FONT_UI, 8, "bold"), pady=4).grid(row=0, column=c_idx, sticky="ew")
+            tk.Label(cal_in, text=SPANISH_DAYS[c_idx], bg=ui_theme.BG_CARD, fg=hdr_fg, font=(ui_theme.FONT_UI, 8, "bold"), pady=3).grid(row=0, column=c_idx, sticky="ew")
 
         row_i = 1
         col_i = first.weekday()
@@ -786,16 +785,16 @@ def launch_gui() -> int:
             bg = ui_theme.BG_INFO_SOFT if is_sel else (ui_theme.BG_WARN_SOFT if hols else (ui_theme.BG_PAGE if is_sat else ui_theme.BG_CARD))
             border = ui_theme.BG_PRIMARY if (is_sel or is_today) else ui_theme.BORDER_CARD
             cell = tk.Frame(cal_in, bg=bg, highlightbackground=border, highlightthickness=2 if is_sel else 1, cursor="hand2")
-            cell.grid(row=row_i, column=col_i, sticky="nsew", padx=2, pady=2)
+            cell.grid(row=row_i, column=col_i, sticky="nsew", padx=1, pady=1)
             cal_in.rowconfigure(row_i, weight=1)
 
-            top_txt = f"{day_num}" + (" •" if is_today else "")
-            lbl1 = tk.Label(cell, text=top_txt, bg=bg, fg=ui_theme.BG_PRIMARY if is_today else ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 10, "bold"), anchor="w", padx=4)
+            top_txt = f"{day_num}" + ("•" if is_today else "")
+            lbl1 = tk.Label(cell, text=top_txt, bg=bg, fg=ui_theme.BG_PRIMARY if is_today else ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold"), anchor="w", padx=2)
             lbl1.pack(fill=tk.X)
-            lbl2 = tk.Label(cell, text=f"{hd.day} {hd.month_name_es()[:4]}", bg=bg, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 7), anchor="w", padx=4)
+            lbl2 = tk.Label(cell, text=f"{hd.day} {hd.month_name_es()[:3]}", bg=bg, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 7), anchor="w", padx=2)
             lbl2.pack(fill=tk.X)
             if hols:
-                lbl3 = tk.Label(cell, text=hols[0][:14], bg=bg, fg=ui_theme.FG_WARN, font=(ui_theme.FONT_UI, 7, "bold"), anchor="w", padx=4)
+                lbl3 = tk.Label(cell, text=hols[0][:8], bg=bg, fg=ui_theme.FG_WARN, font=(ui_theme.FONT_UI, 6, "bold"), anchor="w", padx=2)
                 lbl3.pack(fill=tk.X)
                 lbl3.bind("<Button-1>", lambda _e, d=cur_d: _pick(d))
             for w_click in (cell, lbl1, lbl2):

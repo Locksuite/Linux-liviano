@@ -306,8 +306,18 @@ class WhitelistManagerApp:
         self.views: dict[str, tk.Widget] = {}
 
         self.root.title("LockSuite Linux — Filtro por Lista Blanca")
-        self.root.geometry("1040x680")
-        self.root.minsize(860, 560)
+        sw = self.root.winfo_screenwidth()
+        sh = self.root.winfo_screenheight()
+        max_w = max(640, sw - 24)
+        max_h = max(460, sh - 76)
+        w = min(960, max_w)
+        h = min(560, max_h)
+        min_w = min(800, max_w)
+        min_h = min(500, max_h)
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - 38 - h) // 2)
+        self.root.geometry(f"{w}x{h}+{x}+{y}")
+        self.root.minsize(min_w, min_h)
         self.root.configure(bg=BG_APP)
 
         self._setup_ttk_style()
@@ -325,28 +335,28 @@ class WhitelistManagerApp:
         container = tk.Frame(self.root, bg=BG_APP)
         container.pack(fill=tk.BOTH, expand=True)
 
-        # Barra lateral izquierda (230px, fondo #0F172A)
-        sidebar = tk.Frame(container, bg=BG_SIDEBAR, width=230)
+        # Barra lateral izquierda (205px, fondo #0F172A)
+        sidebar = tk.Frame(container, bg=BG_SIDEBAR, width=205)
         sidebar.pack(side=tk.LEFT, fill=tk.Y)
         sidebar.pack_propagate(False)
 
-        brand = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=20, pady=22)
+        brand = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=16, pady=18)
         brand.pack(fill=tk.X)
         title_row = tk.Frame(brand, bg=BG_SIDEBAR)
         title_row.pack(fill=tk.X)
-        tk.Label(title_row, text="🛡️", bg=BG_SIDEBAR, fg=FG_WHITE, font=(FONT_FAMILY, 18)).pack(side=tk.LEFT, padx=(0, 8))
-        tk.Label(title_row, text="LockSuite", bg=BG_SIDEBAR, fg=FG_WHITE, font=(FONT_FAMILY, 16, "bold")).pack(side=tk.LEFT)
-        tk.Label(brand, text="Filtro Local Kosher · Linux", bg=BG_SIDEBAR, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 9), anchor="w").pack(
-            fill=tk.X, padx=(34, 0), pady=(2, 0)
+        tk.Label(title_row, text="🛡️", bg=BG_SIDEBAR, fg=FG_WHITE, font=(FONT_FAMILY, 16)).pack(side=tk.LEFT, padx=(0, 6))
+        tk.Label(title_row, text="LockSuite", bg=BG_SIDEBAR, fg=FG_WHITE, font=(FONT_FAMILY, 15, "bold")).pack(side=tk.LEFT)
+        tk.Label(brand, text="Filtro Local Kosher · Linux", bg=BG_SIDEBAR, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 8), anchor="w").pack(
+            fill=tk.X, padx=(28, 0), pady=(2, 0)
         )
 
-        nav_frame = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=10)
+        nav_frame = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=8)
         nav_frame.pack(fill=tk.X, expand=False)
 
         nav_items = [
             ("Estado", "🛡️  Estado"),
             ("ListaBlanca", "📋  Lista Blanca"),
-            ("Recientes", "🔍  Bloqueados Recientes"),
+            ("Recientes", "🔍  Bloqueados"),
             ("Configuracion", "⚙️  Configuración"),
             ("Ayuda", "❓  Ayuda / FAQ"),
         ]
@@ -355,11 +365,11 @@ class WhitelistManagerApp:
                 nav_frame,
                 text=label,
                 anchor="w",
-                padx=14,
-                pady=9,
+                padx=12,
+                pady=8,
                 bd=0,
                 relief=tk.FLAT,
-                font=(FONT_FAMILY, 10, "bold" if key == "Estado" else "normal"),
+                font=(FONT_FAMILY, 9, "bold" if key == "Estado" else "normal"),
                 bg=BG_NAV_ACTIVE if key == "Estado" else BG_SIDEBAR,
                 fg=FG_WHITE if key == "Estado" else FG_NAV_IDLE,
                 activebackground=BG_NAV_HOVER,
@@ -434,7 +444,7 @@ class WhitelistManagerApp:
             command=self.refresh_all,
         ).pack(side=tk.RIGHT)
 
-        self.view_host = tk.Frame(right, bg=BG_APP, padx=22, pady=18)
+        self.view_host = tk.Frame(right, bg=BG_APP, padx=16, pady=14)
         self.view_host.pack(fill=tk.BOTH, expand=True)
 
         self._build_estado_view()
@@ -464,9 +474,17 @@ class WhitelistManagerApp:
 
         for name, btn in self.nav_buttons.items():
             if name == key:
-                btn.configure(bg=BG_NAV_ACTIVE, fg=FG_WHITE, font=(FONT_FAMILY, 10, "bold"))
+                btn.configure(bg=BG_NAV_ACTIVE, fg=FG_WHITE, font=(FONT_FAMILY, 9, "bold"))
             else:
-                btn.configure(bg=BG_SIDEBAR, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 10, "normal"))
+                btn.configure(bg=BG_SIDEBAR, fg=FG_NAV_IDLE, font=(FONT_FAMILY, 9, "normal"))
+
+        if key == "ListaBlanca" and hasattr(self, "_lb_scroll"):
+            self.root.update_idletasks()
+            cw = self._lb_scroll.canvas.winfo_width()
+            if cw > 1:
+                desired_cols = 3 if cw >= 690 else 2
+                if desired_cols != getattr(self, "_svc_cols", 3):
+                    self._render_service_cards()
 
     # ------------------------------------------------------------------
     # 1. VISTA ESTADO
@@ -494,8 +512,8 @@ class WhitelistManagerApp:
         recent_count = len(self.denied_entries_cache)
 
         if self.demo_mode:
-            b, inner = _make_card(self.estado_body, bg=BG_WARN, border=BORDER_WARN, padx=14, pady=10)
-            b.pack(fill=tk.X, pady=(0, 12))
+            b, inner = _make_card(self.estado_body, bg=BG_WARN, border=BORDER_WARN, padx=12, pady=9)
+            b.pack(fill=tk.X, pady=(0, 10))
             tk.Label(
                 inner,
                 text="⚠  Modo Demo / solo lectura: estás probando la interfaz sin permisos root. "
@@ -503,28 +521,28 @@ class WhitelistManagerApp:
                 bg=BG_WARN,
                 fg=FG_WARN,
                 font=(FONT_FAMILY, 9),
-                wraplength=700,
+                wraplength=490,
                 justify=tk.LEFT,
                 anchor="w",
             ).pack(fill=tk.X)
         elif squid_state not in ("active", "unknown"):
-            b, inner = _make_card(self.estado_body, bg=BG_ERR, border=BORDER_ERR, padx=14, pady=10)
-            b.pack(fill=tk.X, pady=(0, 12))
+            b, inner = _make_card(self.estado_body, bg=BG_ERR, border=BORDER_ERR, padx=12, pady=9)
+            b.pack(fill=tk.X, pady=(0, 10))
             tk.Label(
                 inner,
                 text="⛔  El servicio Squid no está activo. La navegación web bloqueada por proxy no responderá hasta iniciarlo.",
                 bg=BG_ERR,
                 fg=FG_ERR,
                 font=(FONT_FAMILY, 9),
-                wraplength=700,
+                wraplength=490,
                 justify=tk.LEFT,
                 anchor="w",
             ).pack(fill=tk.X)
 
         hero_ok = self.demo_mode or squid_state in ("active", "unknown")
         hero_bg = BG_HERO_OK if hero_ok else BG_HERO_ERR
-        hero = tk.Frame(self.estado_body, bg=hero_bg, padx=20, pady=18)
-        hero.pack(fill=tk.X, pady=(0, 16))
+        hero = tk.Frame(self.estado_body, bg=hero_bg, padx=16, pady=14)
+        hero.pack(fill=tk.X, pady=(0, 12))
         hero_left = tk.Frame(hero, bg=hero_bg)
         hero_left.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
@@ -538,7 +556,7 @@ class WhitelistManagerApp:
             if hero_ok
             else "Revisá el estado del servicio Squid en Configuración o ejecutá systemctl restart squid."
         )
-        tk.Label(hero_left, text=hero_title, bg=hero_bg, fg=FG_WHITE, font=(FONT_FAMILY, 14, "bold"), anchor="w").pack(
+        tk.Label(hero_left, text=hero_title, bg=hero_bg, fg=FG_WHITE, font=(FONT_FAMILY, 13, "bold"), anchor="w").pack(
             fill=tk.X
         )
         tk.Label(
@@ -546,61 +564,61 @@ class WhitelistManagerApp:
             text=hero_sub,
             bg=hero_bg,
             fg="#F1F5F9",
-            font=(FONT_FAMILY, 10),
-            wraplength=600,
+            font=(FONT_FAMILY, 9),
+            wraplength=430,
             justify=tk.LEFT,
             anchor="w",
-        ).pack(fill=tk.X, pady=(4, 0))
-        tk.Label(hero, text="🔒", bg=hero_bg, fg=FG_WHITE, font=(FONT_FAMILY, 28)).pack(side=tk.RIGHT, padx=(12, 0))
+        ).pack(fill=tk.X, pady=(3, 0))
+        tk.Label(hero, text="🔒", bg=hero_bg, fg=FG_WHITE, font=(FONT_FAMILY, 24)).pack(side=tk.RIGHT, padx=(10, 0))
 
         # 3 Tarjetas de estadísticas
         stats_row = tk.Frame(self.estado_body, bg=BG_APP)
-        stats_row.pack(fill=tk.X, pady=(0, 16))
+        stats_row.pack(fill=tk.X, pady=(0, 12))
         for col in range(3):
             stats_row.columnconfigure(col, weight=1, uniform="stats")
 
         stats = [
-            ("Servicios Activos", f"{active_services} / {total_services}", FG_TITLE, "Páginas habilitadas con 1 clic"),
-            ("Reglas en Lista Blanca", str(active_rules), BG_BLUE, "Patrones activos compilados a Squid"),
-            ("Bloqueo Fijo / Recientes", f"{block_rules} / {recent_count}", BG_GREEN, "Reglas bloqueadas / intentos recientes"),
+            ("Servicios Activos", f"{active_services} / {total_services}", FG_TITLE, "Habilitados con 1 clic"),
+            ("Reglas Permitidas", str(active_rules), BG_BLUE, "Patrones activos en Squid"),
+            ("Bloqueo / Recientes", f"{block_rules} / {recent_count}", BG_GREEN, "Bloqueo fijo / intentos"),
         ]
         for idx, (lbl, val, color, hint) in enumerate(stats):
-            card, inner = _make_card(stats_row, padx=16, pady=14)
-            padx_tuple = (0, 8) if idx == 0 else ((8, 0) if idx == 2 else (4, 4))
+            card, inner = _make_card(stats_row, padx=12, pady=10)
+            padx_tuple = (0, 6) if idx == 0 else ((6, 0) if idx == 2 else (3, 3))
             card.grid(row=0, column=idx, sticky="nsew", padx=padx_tuple)
-            tk.Label(inner, text=lbl, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9), anchor="w").pack(fill=tk.X)
-            tk.Label(inner, text=val, bg=BG_CARD, fg=color, font=(FONT_FAMILY, 18, "bold"), anchor="w").pack(
-                fill=tk.X, pady=(4, 2)
+            tk.Label(inner, text=lbl, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(fill=tk.X)
+            tk.Label(inner, text=val, bg=BG_CARD, fg=color, font=(FONT_FAMILY, 16, "bold"), anchor="w").pack(
+                fill=tk.X, pady=(3, 2)
             )
             tk.Label(inner, text=hint, bg=BG_CARD, fg=FG_SUBTLE, font=(FONT_FAMILY, 8), anchor="w").pack(fill=tk.X)
 
         # Detalles del sistema
-        details_card, details_inner = _make_card(self.estado_body, padx=16, pady=16)
+        details_card, details_inner = _make_card(self.estado_body, padx=14, pady=12)
         details_card.pack(fill=tk.X)
         tk.Label(
             details_inner,
             text="Detalles del Sistema de Filtrado",
             bg=BG_CARD,
             fg=FG_TITLE,
-            font=(FONT_FAMILY, 11, "bold"),
+            font=(FONT_FAMILY, 10, "bold"),
             anchor="w",
-        ).pack(fill=tk.X, pady=(0, 10))
+        ).pack(fill=tk.X, pady=(0, 8))
 
         rows = [
             ("Proxy Local Squid:", "127.0.0.1:3128 (bloqueado por políticas de Firefox ESR)"),
-            ("Estado del Servicio Squid:", "Activo y filtrando" if squid_state == "active" else ("Modo Demo (Windows/usuario)" if self.demo_mode else squid_state)),
-            ("Cortafuegos (nftables):", "Default-Deny salida externa · Red local LAN libre (impresoras/SSH/Quick Share)"),
-            ("Bloqueo Fijo Kosher:", "Activo (buscador Google, Gemini, *.translate.goog, Mercado Play)" if kosher_on else "DESACTIVADO"),
-            ("Configuración Maestra:", str(self.config_path)),
-            ("Archivos ACL Squid:", f"{self.whitelist_dir}/{{domains,domains_regex,blocked_domains,blocked_regex}}.txt"),
+            ("Estado de Squid:", "Activo y filtrando" if squid_state == "active" else ("Modo Demo (usuario)" if self.demo_mode else squid_state)),
+            ("Cortafuegos (nftables):", "Default-Deny salida externa · Red local LAN libre"),
+            ("Bloqueo Fijo Kosher:", "Activo (buscador Google, Gemini, translate.goog, Mercado Play)" if kosher_on else "DESACTIVADO"),
+            ("Configuración:", str(self.config_path)),
+            ("Archivos ACL Squid:", f"{self.whitelist_dir}/{{domains,domains_regex,blocked_*}}.txt"),
         ]
         for key_txt, val_txt in rows:
             row = tk.Frame(details_inner, bg=BG_CARD)
-            row.pack(fill=tk.X, pady=3)
-            tk.Label(row, text=key_txt, width=24, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9), anchor="w").pack(
+            row.pack(fill=tk.X, pady=2)
+            tk.Label(row, text=key_txt, width=21, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(
                 side=tk.LEFT
             )
-            tk.Label(row, text=val_txt, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(
+            tk.Label(row, text=val_txt, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 8, "bold"), anchor="w", wraplength=280, justify=tk.LEFT).pack(
                 side=tk.LEFT, fill=tk.X, expand=True
             )
 
@@ -610,67 +628,69 @@ class WhitelistManagerApp:
     def _build_lista_blanca_view(self) -> None:
         sv = _ScrollableView(self.view_host)
         self.views["ListaBlanca"] = sv
+        self._lb_scroll = sv
+        self._svc_cols = 3
+        self._svc_resize_after: str | None = None
         body = sv.inner
 
-        # Encabezado: Servicios con un clic + Botón + Agregar Dominio
+        # Encabezado: Servicios con un clic + Botón + Dominio
         hdr = tk.Frame(body, bg=BG_APP)
-        hdr.pack(fill=tk.X, pady=(0, 12))
+        hdr.pack(fill=tk.X, pady=(0, 10))
         hdr_left = tk.Frame(hdr, bg=BG_APP)
-        hdr_left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 12))
-        tk.Label(hdr_left, text="Servicios con un clic", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 14, "bold"), anchor="w").pack(
+        hdr_left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 10))
+        tk.Label(hdr_left, text="Servicios con un clic", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 13, "bold"), anchor="w").pack(
             fill=tk.X
         )
         tk.Label(
             hdr_left,
-            text="Cada botón habilita el servicio completo (inicio de sesión, imágenes, fuentes y adjuntos). "
-            "El buscador de Google y Gemini siguen bloqueados igual.",
+            text="Cada botón habilita el servicio completo (login, imágenes, fuentes y adjuntos). "
+            "El buscador de Google y Gemini siguen bloqueados.",
             bg=BG_APP,
             fg=FG_MUTED,
-            font=(FONT_FAMILY, 9),
-            wraplength=560,
+            font=(FONT_FAMILY, 8),
+            wraplength=310,
             justify=tk.LEFT,
             anchor="w",
-        ).pack(fill=tk.X, pady=(3, 0))
+        ).pack(fill=tk.X, pady=(2, 0))
 
         tk.Button(
             hdr,
-            text="+ Agregar Dominio",
+            text="+ Dominio",
             bg=BG_GREEN,
             fg=FG_WHITE,
             activebackground="#059669",
             activeforeground=FG_WHITE,
             bd=0,
-            padx=14,
-            pady=7,
-            font=(FONT_FAMILY, 9, "bold"),
+            padx=12,
+            pady=6,
+            font=(FONT_FAMILY, 8, "bold"),
             cursor="hand2",
             command=self.open_add_domain_dialog,
         ).pack(side=tk.RIGHT, anchor="n")
 
-        # Grilla 3 columnas de tarjetas
+        # Grilla responsiva de tarjetas (3 cols >= 690px, 2 cols en pantallas más angostas)
         self.services_grid = tk.Frame(body, bg=BG_APP)
-        self.services_grid.pack(fill=tk.X, pady=(0, 18))
-        for c in range(3):
-            self.services_grid.columnconfigure(c, weight=1, uniform="svc")
+        self.services_grid.pack(fill=tk.X, pady=(0, 14))
+        sv.canvas.bind("<Configure>", self._on_lb_canvas_resize, add="+")
 
         # Sección Paquetes y dominios
-        tk.Label(body, text="Paquetes y dominios", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 13, "bold"), anchor="w").pack(
+        tk.Label(body, text="Paquetes y dominios", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 12, "bold"), anchor="w").pack(
             fill=tk.X, pady=(4, 2)
         )
         tk.Label(
             body,
-            text="«ejemplo.com» habilita el sitio y sus subdominios; «=ejemplo.com» solo ese sitio exacto; "
-            "«lh*.ejemplo.com» cualquier nombre que empiece así. Los paquetes de bloqueo (🚫) tienen prioridad sobre todo.",
+            text="«ejemplo.com» habilita el sitio y subdominios; «=ejemplo.com» solo exacto; "
+            "«lh*.ejemplo.com» prefijo. Los paquetes de bloqueo (🚫) tienen prioridad.",
             bg=BG_APP,
             fg=FG_MUTED,
-            font=(FONT_FAMILY, 9),
-            wraplength=730,
+            font=(FONT_FAMILY, 8),
+            wraplength=460,
             justify=tk.LEFT,
             anchor="w",
-        ).pack(fill=tk.X, pady=(0, 10))
+        ).pack(fill=tk.X, pady=(0, 8))
 
         search_card, search_inner = _make_card(body, padx=10, pady=6)
-        search_card.pack(fill=tk.X, pady=(0, 12))
+        search_card.pack(fill=tk.X, pady=(0, 10))
         tk.Label(search_inner, text="🔍", bg=BG_CARD, fg=FG_SUBTLE, font=(FONT_FAMILY, 10)).pack(side=tk.LEFT, padx=(0, 6))
         self.pack_search_var = tk.StringVar()
         self.pack_search_var.trace_add("write", lambda *_a: self._schedule_pack_filter())
@@ -688,9 +708,30 @@ class WhitelistManagerApp:
         self.packs_container = tk.Frame(body, bg=BG_APP)
         self.packs_container.pack(fill=tk.X)
 
+    def _on_lb_canvas_resize(self, event: tk.Event) -> None:
+        new_cols = 3 if event.width >= 690 else 2
+        last_w = getattr(self, "_last_lb_cw", 0)
+        if new_cols != self._svc_cols or abs(event.width - last_w) >= 40:
+            if self._svc_resize_after is not None:
+                try:
+                    self.root.after_cancel(self._svc_resize_after)
+                except tk.TclError:
+                    pass
+            self._svc_resize_after = self.root.after(80, self._render_service_cards)
+
     def _render_service_cards(self) -> None:
         for child in self.services_grid.winfo_children():
             child.destroy()
+
+        cw = self._lb_scroll.canvas.winfo_width()
+        if cw <= 1:
+            cw = max(self.root.winfo_width() - 250, 520)
+        self._last_lb_cw = cw
+        cols = 3 if cw >= 690 else 2
+        self._svc_cols = cols
+        for c in range(3):
+            self.services_grid.columnconfigure(c, weight=1 if c < cols else 0, uniform="svc" if c < cols else "")
+        card_wrap = max(145, (cw - (cols * 28)) // cols - 18)
 
         packs_by_id = {p.id: p for p in self.config.packs if p.id}
         for idx, preset in enumerate(SERVICE_PRESETS):
@@ -699,25 +740,25 @@ class WhitelistManagerApp:
 
             bg = BG_CARD_ENABLED if enabled else BG_CARD
             border = BORDER_CARD_ENABLED if enabled else BORDER_CARD
-            card, inner = _make_card(self.services_grid, bg=bg, border=border, padx=12, pady=12)
+            card, inner = _make_card(self.services_grid, bg=bg, border=border, padx=10, pady=10)
 
-            row = idx // 3
-            col = idx % 3
-            pad_r = 0 if col == 2 else 8
-            card.grid(row=row, column=col, sticky="nsew", padx=(0, pad_r), pady=(0, 10))
+            row = idx // cols
+            col = idx % cols
+            pad_r = 0 if col == cols - 1 else 8
+            card.grid(row=row, column=col, sticky="nsew", padx=(0, pad_r), pady=(0, 8))
 
             # Fila superior: icono, título y badge
             top = tk.Frame(inner, bg=bg)
             top.pack(fill=tk.X)
-            tk.Label(top, text=preset.icon, bg=bg, font=(FONT_FAMILY, 13)).pack(side=tk.LEFT, padx=(0, 6))
-            tk.Label(top, text=preset.title or preset.name, bg=bg, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
+            tk.Label(top, text=preset.icon, bg=bg, font=(FONT_FAMILY, 12)).pack(side=tk.LEFT, padx=(0, 5))
+            tk.Label(top, text=preset.title or preset.name, bg=bg, fg=FG_TITLE, font=(FONT_FAMILY, 9, "bold"), anchor="w", wraplength=max(85, card_wrap - 80), justify=tk.LEFT).pack(
                 side=tk.LEFT, fill=tk.X, expand=True
             )
 
             badge_bg = BG_BADGE_OK if enabled else BG_BADGE_IDLE
             badge_fg = FG_BADGE_OK if enabled else FG_BADGE_IDLE
-            badge_txt = "✓ Permitido" if enabled else "Bloqueado"
-            tk.Label(top, text=badge_txt, bg=badge_bg, fg=badge_fg, font=(FONT_FAMILY, 8, "bold"), padx=7, pady=2).pack(
+            badge_txt = "✓ Activo" if enabled else "Bloq."
+            tk.Label(top, text=badge_txt, bg=badge_bg, fg=badge_fg, font=(FONT_FAMILY, 7, "bold"), padx=6, pady=2).pack(
                 side=tk.RIGHT
             )
 
@@ -728,10 +769,10 @@ class WhitelistManagerApp:
                 bg=bg,
                 fg=FG_TEXT,
                 font=(FONT_FAMILY, 8),
-                wraplength=210,
+                wraplength=card_wrap,
                 justify=tk.LEFT,
                 anchor="w",
-            ).pack(fill=tk.X, pady=(6, 0))
+            ).pack(fill=tk.X, pady=(5, 0))
 
             if preset.notice:
                 tk.Label(
@@ -739,19 +780,19 @@ class WhitelistManagerApp:
                     text=preset.notice,
                     bg=bg,
                     fg=FG_WARN,
-                    font=(FONT_FAMILY, 8),
-                    wraplength=210,
+                    font=(FONT_FAMILY, 7),
+                    wraplength=card_wrap,
                     justify=tk.LEFT,
                     anchor="w",
-                ).pack(fill=tk.X, pady=(5, 0))
+                ).pack(fill=tk.X, pady=(4, 0))
 
             # Espaciador flexible para alinear botones abajo
             tk.Frame(inner, bg=bg).pack(fill=tk.BOTH, expand=True)
 
             actions = tk.Frame(inner, bg=bg)
-            actions.pack(fill=tk.X, pady=(10, 0))
+            actions.pack(fill=tk.X, pady=(8, 0))
 
-            toggle_txt = f"Bloquear {preset.title}" if enabled else f"Permitir {preset.title}"
+            toggle_txt = "Bloquear" if enabled else "Permitir"
             toggle_bg = BG_BTN_MUTED if enabled else BG_GREEN
             toggle_fg = FG_BTN_MUTED if enabled else FG_WHITE
             tk.Button(
@@ -761,7 +802,7 @@ class WhitelistManagerApp:
                 fg=toggle_fg,
                 bd=0,
                 padx=10,
-                pady=5,
+                pady=4,
                 font=(FONT_FAMILY, 8, "bold"),
                 cursor="hand2",
                 command=lambda pid=preset.id: self._on_toggle_pack(pid),
@@ -776,8 +817,8 @@ class WhitelistManagerApp:
                     highlightbackground=BORDER_OPEN_LINK,
                     highlightthickness=1,
                     bd=0,
-                    padx=8,
-                    pady=4,
+                    padx=7,
+                    pady=3,
                     font=(FONT_FAMILY, 8, "bold"),
                     cursor="hand2",
                     command=lambda u=preset.open_url: self._on_open_url(u),
@@ -811,7 +852,7 @@ class WhitelistManagerApp:
             title_line = tk.Frame(left, bg=bg)
             title_line.pack(fill=tk.X)
             tk.Label(title_line, text=icon, bg=bg, font=(FONT_FAMILY, 11)).pack(side=tk.LEFT, padx=(0, 6))
-            tk.Label(title_line, text=pack.name, bg=bg, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
+            tk.Label(title_line, text=pack.name, bg=bg, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w", wraplength=320, justify=tk.LEFT).pack(
                 side=tk.LEFT
             )
 
@@ -829,6 +870,8 @@ class WhitelistManagerApp:
                     bg=bg,
                     fg=FG_ERR,
                     font=(FONT_FAMILY, 8),
+                    wraplength=340,
+                    justify=tk.LEFT,
                     anchor="w",
                 ).pack(fill=tk.X, pady=(2, 0))
 
@@ -973,15 +1016,15 @@ class WhitelistManagerApp:
 
         tk.Button(
             bar,
-            text="Actualizar registro",
+            text="Actualizar",
             bg="#F1F5F9",
             fg=FG_TEXT,
             highlightbackground="#CBD5E1",
             highlightthickness=1,
             bd=0,
-            padx=10,
+            padx=9,
             pady=4,
-            font=(FONT_FAMILY, 9),
+            font=(FONT_FAMILY, 8),
             cursor="hand2",
             command=lambda: self.refresh_denied_logs(reload_disk=True),
         ).pack(side=tk.RIGHT)
@@ -1025,26 +1068,28 @@ class WhitelistManagerApp:
             ).pack(fill=tk.X)
             return
 
-        # Cabecera de tabla
-        hdr = tk.Frame(self.denied_scroll.inner, bg="#F8FAFC", padx=14, pady=8)
-        hdr.pack(fill=tk.X)
-        tk.Label(hdr, text="Dominio Intentado", bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(
-            side=tk.LEFT, fill=tk.X, expand=True
-        )
-        tk.Label(hdr, text="Último intento", width=18, bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold")).pack(
-            side=tk.LEFT
-        )
-        tk.Label(hdr, text="Intentos", width=9, bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold")).pack(side=tk.LEFT)
-        tk.Label(hdr, text="Acción", width=20, bg="#F8FAFC", fg=FG_MUTED, font=(FONT_FAMILY, 9, "bold")).pack(side=tk.LEFT)
+        # Cabecera de tabla alineada con grid (mismas columnas y pesos que las filas)
+        table = tk.Frame(self.denied_scroll.inner, bg=BG_CARD)
+        table.pack(fill=tk.X)
+        table.columnconfigure(0, weight=1)
+        table.columnconfigure(1, minsize=108)
+        table.columnconfigure(2, minsize=58)
+        table.columnconfigure(3, minsize=148)
 
+        hdr_bg = "#F8FAFC"
+        tk.Label(table, text="Dominio Intentado", bg=hdr_bg, fg=FG_MUTED, font=(FONT_FAMILY, 8, "bold"), anchor="w", padx=12, pady=7).grid(row=0, column=0, sticky="ew")
+        tk.Label(table, text="Último", bg=hdr_bg, fg=FG_MUTED, font=(FONT_FAMILY, 8, "bold"), anchor="center", pady=7).grid(row=0, column=1, sticky="ew")
+        tk.Label(table, text="Veces", bg=hdr_bg, fg=FG_MUTED, font=(FONT_FAMILY, 8, "bold"), anchor="center", pady=7).grid(row=0, column=2, sticky="ew")
+        tk.Label(table, text="Acción", bg=hdr_bg, fg=FG_MUTED, font=(FONT_FAMILY, 8, "bold"), anchor="center", padx=8, pady=7).grid(row=0, column=3, sticky="ew")
+
+        grid_row = 1
         for entry in entries[:150]:
-            row = tk.Frame(self.denied_scroll.inner, bg=BG_CARD, padx=14, pady=8)
-            row.pack(fill=tk.X)
-            tk.Frame(self.denied_scroll.inner, bg=BORDER_CARD, height=1).pack(fill=tk.X)
+            tk.Frame(table, bg=BORDER_CARD, height=1).grid(row=grid_row, column=0, columnspan=4, sticky="ew")
+            grid_row += 1
 
-            left = tk.Frame(row, bg=BG_CARD)
-            left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
-            tk.Label(left, text=entry.domain, bg=BG_CARD, fg=FG_TITLE, font=(MONO_FAMILY, 10, "bold"), anchor="w").pack(
+            left = tk.Frame(table, bg=BG_CARD, padx=12, pady=6)
+            left.grid(row=grid_row, column=0, sticky="ew")
+            tk.Label(left, text=entry.domain, bg=BG_CARD, fg=FG_TITLE, font=(MONO_FAMILY, 9, "bold"), anchor="w").pack(
                 fill=tk.X
             )
 
@@ -1055,28 +1100,28 @@ class WhitelistManagerApp:
                     text=note,
                     bg=BG_CARD,
                     fg=FG_WARN,
-                    font=(FONT_FAMILY, 8),
-                    wraplength=360,
+                    font=(FONT_FAMILY, 7),
+                    wraplength=260,
                     justify=tk.LEFT,
                     anchor="w",
                 ).pack(fill=tk.X, pady=(2, 0))
 
-            tk.Label(row, text=entry.last_seen, width=18, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
-                side=tk.LEFT
+            tk.Label(table, text=entry.last_seen, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8), anchor="center").grid(
+                row=grid_row, column=1, sticky="ew"
             )
-            tk.Label(row, text=str(entry.count), width=9, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 9, "bold")).pack(
-                side=tk.LEFT
+            tk.Label(table, text=str(entry.count), bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 9, "bold"), anchor="center").grid(
+                row=grid_row, column=2, sticky="ew"
             )
 
-            btns = tk.Frame(row, bg=BG_CARD, width=165)
-            btns.pack(side=tk.LEFT)
+            btns = tk.Frame(table, bg=BG_CARD, padx=6, pady=6)
+            btns.grid(row=grid_row, column=3, sticky="e")
             tk.Button(
                 btns,
                 text="✓ Permitir",
                 bg=BG_BADGE_OK,
                 fg=FG_BADGE_OK,
                 bd=0,
-                padx=8,
+                padx=7,
                 pady=4,
                 font=(FONT_FAMILY, 8, "bold"),
                 cursor="hand2",
@@ -1088,12 +1133,13 @@ class WhitelistManagerApp:
                 bg=BG_BADGE_IDLE,
                 fg=FG_TEXT,
                 bd=0,
-                padx=7,
+                padx=6,
                 pady=4,
                 font=(FONT_FAMILY, 8),
                 cursor="hand2",
                 command=lambda d=entry.domain: self._allow_from_recent(d, exact=True),
             ).pack(side=tk.LEFT)
+            grid_row += 1
 
     # ------------------------------------------------------------------
     # 4. VISTA CONFIGURACIÓN
@@ -1104,9 +1150,9 @@ class WhitelistManagerApp:
         body = sv.inner
 
         # Card 1: Comprobar URL / dominio
-        c1, i1 = _make_card(body, padx=16, pady=16)
-        c1.pack(fill=tk.X, pady=(0, 14))
-        tk.Label(i1, text="Comprobar si un sitio o URL está permitido", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+        c1, i1 = _make_card(body, padx=14, pady=12)
+        c1.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(i1, text="Comprobar si un sitio o URL está permitido", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
             fill=tk.X
         )
         tk.Label(
@@ -1114,9 +1160,11 @@ class WhitelistManagerApp:
             text="Evalúa la URL aplicando el bloqueo fijo Kosher y todos los paquetes activos actuales.",
             bg=BG_CARD,
             fg=FG_MUTED,
-            font=(FONT_FAMILY, 9),
+            font=(FONT_FAMILY, 8),
+            wraplength=500,
+            justify=tk.LEFT,
             anchor="w",
-        ).pack(fill=tk.X, pady=(3, 10))
+        ).pack(fill=tk.X, pady=(3, 8))
 
         row = tk.Frame(i1, bg=BG_CARD)
         row.pack(fill=tk.X)
@@ -1132,19 +1180,19 @@ class WhitelistManagerApp:
             bd=0,
             padx=14,
             pady=5,
-            font=(FONT_FAMILY, 9, "bold"),
+            font=(FONT_FAMILY, 8, "bold"),
             cursor="hand2",
             command=self.run_domain_test,
         ).pack(side=tk.LEFT)
 
         self.test_result_var = tk.StringVar(value="Ingresá una URL o dominio (ej. https://mail.google.com).")
-        self.test_result_lbl = tk.Label(i1, textvariable=self.test_result_var, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 9), anchor="w")
-        self.test_result_lbl.pack(fill=tk.X, pady=(8, 0))
+        self.test_result_lbl = tk.Label(i1, textvariable=self.test_result_var, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 8), wraplength=500, justify=tk.LEFT, anchor="w")
+        self.test_result_lbl.pack(fill=tk.X, pady=(6, 0))
 
         # Card 2: Respaldo y Restauración
-        c2, i2 = _make_card(body, padx=16, pady=16)
-        c2.pack(fill=tk.X, pady=(0, 14))
-        tk.Label(i2, text="Respaldo, Exportación y Paquetes de Fábrica", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+        c2, i2 = _make_card(body, padx=14, pady=12)
+        c2.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(i2, text="Respaldo, Exportación y Paquetes de Fábrica", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
             fill=tk.X
         )
         tk.Label(
@@ -1152,36 +1200,41 @@ class WhitelistManagerApp:
             text="Guardá una copia de tu configuración completa (.json) o lista simple (.txt), o restaurá los paquetes originales.",
             bg=BG_CARD,
             fg=FG_MUTED,
-            font=(FONT_FAMILY, 9),
+            font=(FONT_FAMILY, 8),
+            wraplength=500,
+            justify=tk.LEFT,
             anchor="w",
-        ).pack(fill=tk.X, pady=(3, 10))
+        ).pack(fill=tk.X, pady=(3, 8))
 
         b2 = tk.Frame(i2, bg=BG_CARD)
         b2.pack(fill=tk.X)
-        for text, cmd, bg, fg in [
-            ("Exportar config (.json)", self.export_json, BG_BLUE, FG_WHITE),
-            ("Importar config (.json)", self.import_json, BG_BTN_MUTED, FG_BTN_MUTED),
-            ("Exportar lista (.txt)", self.export_txt, BG_BTN_MUTED, FG_BTN_MUTED),
-            ("Importar lista (.txt)", self.import_txt, BG_BTN_MUTED, FG_BTN_MUTED),
+        for col in range(3):
+            b2.columnconfigure(col, weight=1, uniform="cfgb2")
+        for idx, (text, cmd, bg, fg) in enumerate([
+            ("Exportar (.json)", self.export_json, BG_BLUE, FG_WHITE),
+            ("Importar (.json)", self.import_json, BG_BTN_MUTED, FG_BTN_MUTED),
+            ("Exportar (.txt)", self.export_txt, BG_BTN_MUTED, FG_BTN_MUTED),
+            ("Importar (.txt)", self.import_txt, BG_BTN_MUTED, FG_BTN_MUTED),
             ("Restaurar fábrica", self.restore_factory, BG_ERR, FG_ERR),
-        ]:
+        ]):
+            r_i, c_i = divmod(idx, 3)
             tk.Button(
                 b2,
                 text=text,
                 bg=bg,
                 fg=fg,
                 bd=0,
-                padx=10,
+                padx=8,
                 pady=6,
                 font=(FONT_FAMILY, 8, "bold"),
                 cursor="hand2",
                 command=cmd,
-            ).pack(side=tk.LEFT, padx=(0, 8))
+            ).grid(row=r_i, column=c_i, sticky="ew", padx=3, pady=3)
 
         # Card 3: Diagnóstico y Auditoría
-        c3, i3 = _make_card(body, padx=16, pady=16)
-        c3.pack(fill=tk.X, pady=(0, 14))
-        tk.Label(i3, text="Diagnóstico de Squid y Registro de Cambios", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
+        c3, i3 = _make_card(body, padx=14, pady=12)
+        c3.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(i3, text="Diagnóstico de Squid y Registro de Cambios", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
             fill=tk.X
         )
         tk.Label(
@@ -1189,35 +1242,39 @@ class WhitelistManagerApp:
             text="Verificá la sintaxis de Squid, aplicá/recargá los archivos ACL o consultá el historial de auditoría.",
             bg=BG_CARD,
             fg=FG_MUTED,
-            font=(FONT_FAMILY, 9),
+            font=(FONT_FAMILY, 8),
+            wraplength=500,
+            justify=tk.LEFT,
             anchor="w",
-        ).pack(fill=tk.X, pady=(3, 10))
+        ).pack(fill=tk.X, pady=(3, 8))
 
         b3 = tk.Frame(i3, bg=BG_CARD)
         b3.pack(fill=tk.X)
-        for text, cmd, bg in [
-            ("Aplicar y recargar Squid", self.reload_squid_now, BG_SLATE),
-            ("Validar squid -k parse", self.validate_squid_syntax, BG_SLATE),
-            ("Ver registro de cambios", self.show_audit_log, BG_BLUE),
-        ]:
+        for col in range(3):
+            b3.columnconfigure(col, weight=1, uniform="cfgb3")
+        for idx, (text, cmd, bg) in enumerate([
+            ("Recargar Squid", self.reload_squid_now, BG_SLATE),
+            ("Validar sintaxis", self.validate_squid_syntax, BG_SLATE),
+            ("Ver cambios", self.show_audit_log, BG_BLUE),
+        ]):
             tk.Button(
                 b3,
                 text=text,
                 bg=bg,
                 fg=FG_WHITE,
                 bd=0,
-                padx=12,
+                padx=8,
                 pady=6,
-                font=(FONT_FAMILY, 9, "bold"),
+                font=(FONT_FAMILY, 8, "bold"),
                 cursor="hand2",
                 command=cmd,
-            ).pack(side=tk.LEFT, padx=(0, 8))
+            ).grid(row=0, column=idx, sticky="ew", padx=3, pady=2)
 
         # Card 4: Seguridad Linux-liviano
-        c4, i4 = _make_card(body, padx=16, pady=16)
+        c4, i4 = _make_card(body, padx=14, pady=12)
         c4.pack(fill=tk.X)
-        tk.Label(i4, text="Arquitectura Anti-Evasión (Debian 13)", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(
-            fill=tk.X, pady=(0, 6)
+        tk.Label(i4, text="Arquitectura Anti-Evasión (Debian 13)", bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(0, 5)
         )
         tk.Label(
             i4,
@@ -1227,7 +1284,8 @@ class WhitelistManagerApp:
             "• GRUB exige contraseña PBKDF2 para editar entradas (e/c), manteniendo encendido directo al escritorio.",
             bg=BG_CARD,
             fg=FG_TEXT,
-            font=(FONT_FAMILY, 9),
+            font=(FONT_FAMILY, 8),
+            wraplength=500,
             justify=tk.LEFT,
             anchor="w",
         ).pack(fill=tk.X)
@@ -1240,14 +1298,14 @@ class WhitelistManagerApp:
         self.views["Ayuda"] = sv
         body = sv.inner
 
-        tk.Label(body, text="Ayuda / Preguntas frecuentes", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 14, "bold"), anchor="w").pack(
-            fill=tk.X, pady=(0, 12)
+        tk.Label(body, text="Ayuda / Preguntas frecuentes", bg=BG_APP, fg=FG_TITLE, font=(FONT_FAMILY, 13, "bold"), anchor="w").pack(
+            fill=tk.X, pady=(0, 10)
         )
 
         faqs = [
             (
                 "¿Cómo habilito o bloqueo una página preconfigurada?",
-                "Entrá a «Lista Blanca» y hacé un clic en «Permitir ...» o «Bloquear ...» en la tarjeta del servicio. "
+                "Entrá a «Lista Blanca» y hacé un clic en «Permitir» o «Bloquear» en la tarjeta del servicio. "
                 "Cada tarjeta ya incluye los dominios auxiliares necesarios (inicio de sesión, imágenes, fuentes y archivos) "
                 "y se aplica al instante en Squid.",
             ),
@@ -1263,7 +1321,7 @@ class WhitelistManagerApp:
             ),
             (
                 "Falta una imagen o un recurso en un sitio permitido",
-                "Abrí la pestaña «Bloqueados Recientes», elegí la ventana «Últimos 30 seg» y presioná «Actualizar registro». "
+                "Abrí la pestaña «Bloqueados», elegí la ventana «Últimos 30 seg» y presioná «Actualizar». "
                 "Vas a ver el dominio exacto que falló junto con una nota que explica si conviene habilitarlo con «✓ Permitir».",
             ),
             (
@@ -1273,23 +1331,46 @@ class WhitelistManagerApp:
             ),
         ]
         for q, a in faqs:
-            card, inner = _make_card(body, padx=16, pady=14)
-            card.pack(fill=tk.X, pady=(0, 10))
-            tk.Label(inner, text=q, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 11, "bold"), anchor="w").pack(fill=tk.X)
+            card, inner = _make_card(body, padx=14, pady=12)
+            card.pack(fill=tk.X, pady=(0, 8))
+            tk.Label(inner, text=q, bg=BG_CARD, fg=FG_TITLE, font=(FONT_FAMILY, 10, "bold"), wraplength=500, justify=tk.LEFT, anchor="w").pack(fill=tk.X)
             tk.Label(
                 inner,
                 text=a,
                 bg=BG_CARD,
                 fg=FG_TEXT,
-                font=(FONT_FAMILY, 9),
-                wraplength=700,
+                font=(FONT_FAMILY, 8),
+                wraplength=500,
                 justify=tk.LEFT,
                 anchor="w",
-            ).pack(fill=tk.X, pady=(6, 0))
+            ).pack(fill=tk.X, pady=(5, 0))
 
     # ------------------------------------------------------------------
     # LÓGICA DE ACCIONES Y PERSISTENCIA ATÓMICA
     # ------------------------------------------------------------------
+    def _user_dialog_dir(self) -> str:
+        """Devuelve el $HOME del usuario de escritorio cuando el panel corre vía pkexec."""
+        pk_uid = os.environ.get("PKEXEC_UID", "").strip()
+        if pk_uid.isdigit():
+            try:
+                import pwd
+
+                return pwd.getpwuid(int(pk_uid)).pw_dir
+            except (KeyError, ImportError, OSError):
+                pass
+        return str(Path.home())
+
+    def _chown_to_pkexec_user(self, file_path: Path) -> None:
+        pk_uid = os.environ.get("PKEXEC_UID", "").strip()
+        if is_root() and pk_uid.isdigit():
+            try:
+                import pwd
+
+                pw = pwd.getpwuid(int(pk_uid))
+                os.chown(file_path, pw.pw_uid, pw.pw_gid)
+            except (KeyError, ImportError, OSError):
+                pass
+
     def refresh_all(self, initial: bool = False) -> None:
         try:
             self.config = load_config(self.config_path, legacy_domains_path=self.legacy_domains_path)
@@ -1473,19 +1554,23 @@ class WhitelistManagerApp:
         target = filedialog.asksaveasfilename(
             parent=self.root,
             title="Exportar configuración LockSuite",
+            initialdir=self._user_dialog_dir(),
             defaultextension=".json",
             initialfile="locksuite-whitelist.json",
             filetypes=[("JSON", "*.json"), ("Todos", "*.*")],
         )
         if not target:
             return
-        Path(target).write_text(self.config.to_json(), encoding="utf-8")
+        out = Path(target)
+        out.write_text(self.config.to_json(), encoding="utf-8")
+        self._chown_to_pkexec_user(out)
         messagebox.showinfo("Exportado", f"Configuración guardada en:\n{target}", parent=self.root)
 
     def import_json(self) -> None:
         src = filedialog.askopenfilename(
             parent=self.root,
             title="Importar configuración LockSuite",
+            initialdir=self._user_dialog_dir(),
             filetypes=[("JSON", "*.json"), ("Todos", "*.*")],
         )
         if not src:
@@ -1504,19 +1589,23 @@ class WhitelistManagerApp:
         target = filedialog.asksaveasfilename(
             parent=self.root,
             title="Exportar dominios activos (.txt)",
+            initialdir=self._user_dialog_dir(),
             defaultextension=".txt",
             initialfile="whitelist-domains.txt",
             filetypes=[("Texto", "*.txt"), ("Todos", "*.*")],
         )
         if not target:
             return
-        Path(target).write_text("\n".join(self.config.active_patterns()) + "\n", encoding="utf-8")
+        out = Path(target)
+        out.write_text("\n".join(self.config.active_patterns()) + "\n", encoding="utf-8")
+        self._chown_to_pkexec_user(out)
         messagebox.showinfo("Exportado", f"Lista exportada en:\n{target}", parent=self.root)
 
     def import_txt(self) -> None:
         src = filedialog.askopenfilename(
             parent=self.root,
             title="Importar dominios (.txt) a Personalizados",
+            initialdir=self._user_dialog_dir(),
             filetypes=[("Texto", "*.txt"), ("Todos", "*.*")],
         )
         if not src:
@@ -1581,8 +1670,15 @@ class WhitelistManagerApp:
         win = tk.Toplevel(self.root)
         win.title("Registro de cambios de Lista Blanca")
         win.geometry("660x380")
-        txt = tk.Text(win, wrap=tk.WORD, font=(MONO_FAMILY, 9))
-        txt.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        box = tk.Frame(win, bg=BG_CARD)
+        box.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        txt = tk.Text(box, width=64, height=18, wrap=tk.WORD, font=(MONO_FAMILY, 9))
+        vsb = ttk.Scrollbar(box, orient=tk.VERTICAL, command=txt.yview)
+        txt.configure(yscrollcommand=vsb.set)
+        txt.grid(row=0, column=0, sticky="nsew")
+        vsb.grid(row=0, column=1, sticky="ns")
         if self.audit_log_path.exists():
             content = self.audit_log_path.read_text(encoding="utf-8", errors="replace")
             txt.insert("1.0", content or "(Sin registros aún)")
@@ -1607,12 +1703,14 @@ def main(argv: list[str] | None = None) -> int:
 
     root = tk.Tk()
     if (not is_root()) and not args.demo:
+        root.withdraw()
         messagebox.showwarning(
             "Requiere administrador",
             "El Gestor se abrió sin permisos de administrador.\n"
             "Abrilo desde el menú Inicio (pkexec) para poder guardar y aplicar cambios.",
             parent=root,
         )
+        root.deiconify()
 
     WhitelistManagerApp(
         root=root,

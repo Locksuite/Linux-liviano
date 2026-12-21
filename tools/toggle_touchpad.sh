@@ -44,19 +44,24 @@ if [[ "${#TOUCHPAD_IDS[@]}" -eq 0 ]]; then
     exit 0
 fi
 
+target_val=""
 new_state=""
 for dev_id in "${TOUCHPAD_IDS[@]}"; do
     cur="$(xinput list-props "$dev_id" 2>/dev/null | awk -F: '/Device Enabled/ {gsub(/[[:space:]]/, "", $2); print $2; exit}')"
     [[ -n "$cur" ]] || continue
     if [[ "$cur" == "1" ]]; then
-        xinput set-prop "$dev_id" "Device Enabled" 0
+        target_val="0"
         new_state="desactivado"
     else
-        xinput set-prop "$dev_id" "Device Enabled" 1
+        target_val="1"
         new_state="activado"
     fi
+    break
 done
 
-if [[ -n "$new_state" ]]; then
+if [[ -n "$target_val" ]]; then
+    for dev_id in "${TOUCHPAD_IDS[@]}"; do
+        xinput set-prop "$dev_id" "Device Enabled" "$target_val" 2>/dev/null || true
+    done
     notify_user "Touchpad ${new_state}" "Presioná Win + Alt + T para volver a cambiarlo."
 fi

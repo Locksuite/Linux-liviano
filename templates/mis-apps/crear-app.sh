@@ -144,6 +144,11 @@ HTMLEOF
         ;;
 esac
 
+TERMINAL_MODE="false"
+if [[ "$APP_TYPE" == "web" ]]; then
+    TERMINAL_MODE="true"
+fi
+
 cat > "${DESKTOP_DIR}/${APP_NAME}.desktop" <<DESKTOPEOF
 [Desktop Entry]
 Version=1.0
@@ -152,7 +157,7 @@ Name=${APP_TITLE}
 Comment=Aplicación personal creada en ~/mis-apps/${APP_NAME}
 Exec=${EXEC_CMD}
 Icon=applications-development
-Terminal=false
+Terminal=${TERMINAL_MODE}
 Categories=Utility;
 DESKTOPEOF
 

@@ -247,6 +247,7 @@ WINDOWS_SHORTCUTS_TEXT = "\n".join(
         "Win + A         → Abrir este Asistente Local",
         "Win + U         → Abrir Centro de Utilidades (todas las apps)",
         "Win + E         → Explorador de archivos (Thunar)",
+        "Win + I         → Configuración del sistema",
         "Win + F         → Buscador instantáneo por nombre (FSearch)",
         "Win + S         → Buscador dentro de archivos y duplicados",
         "Win + V         → Historial del portapapeles",
@@ -263,6 +264,32 @@ WINDOWS_SHORTCUTS_TEXT = "\n".join(
 )
 
 CURATED_RECIPES: list[dict[str, Any]] = [
+    {
+        "id": "mouse_config",
+        "title": "Mejorar mouse, sensibilidad, velocidad, rueda o doble clic",
+        "keywords": "mouse raton puntero cursor sensibilidad velocidad rapidez rueda scroll doble clic touchpad",
+        "body": (
+            "Abrí 'Configurar Mouse y Touchpad' (Inicio o Centro de Utilidades) para elegir "
+            "perfiles rápidos (Windows Clásico, Más Rápido, Extra Rápido, Precisión), ajustar "
+            "velocidad libinput, perfil sin aceleración, rueda, doble clic y tamaño del cursor."
+        ),
+        "actions": [("Abrir Configurar Mouse", "run_cmd", {"cmd": ["config-mouse"]})],
+    },
+    {
+        "id": "usb_optical",
+        "title": "Usar pendrives USB y discos CD/DVD sin problemas",
+        "keywords": "pendrive usb cd dvd lector expulsar montar exfat fat32 ntfs disco externo",
+        "body": (
+            "• Pendrives USB (FAT32, NTFS, exFAT): se montan y abren automáticamente al conectarlos. "
+            "Para quitarlos de forma segura usá clic derecho → Expulsar en Thunar o el escritorio.\n"
+            "• CD/DVD de datos, audio o video: se reconocen con udisks2/gvfs y se reproducen con Celluloid "
+            "(cdda:// o dvd://). Los DVDs comerciales cifrados con CSS requieren instalar libdvdcss2 por separado."
+        ),
+        "actions": [
+            ("Abrir Rescate y Discos", "run_cmd", {"cmd": ["rescate-discos"]}),
+            ("Abrir Explorador (Thunar)", "run_cmd", {"cmd": ["thunar"]}),
+        ],
+    },
     {
         "id": "ocr",
         "title": "Extraer texto de una imagen o pantalla (OCR offline)",
@@ -1989,6 +2016,7 @@ APP_LAUNCH_ALIASES: list[tuple[tuple[str, ...], str, list[str], list[list[str]]]
     (("notas", "zim", "cuaderno"), "Cuaderno de Notas Wiki (Zim)", ["zim"], [["mousepad"]]),
     (("contrasenas", "claves", "keepass", "keepassxc", "2fa"), "Gestor de Contraseñas KeePassXC", ["keepassxc"], []),
     (("archivos", "explorador", "thunar", "carpetas"), "Explorador de Archivos (Thunar)", ["thunar"], []),
+    (("mouse", "raton", "puntero", "cursor", "sensibilidad"), "Configurar Mouse y Touchpad", ["config-mouse"], []),
     (("estado del sistema", "estado", "sistema", "smart"), "Estado del Sistema", ["estado-sistema"], []),
     (("terminal", "consola"), "Terminal XFCE", ["xfce4-terminal"], []),
     (("administrador de tareas", "tareas"), "Administrador de Tareas", ["xfce4-taskmanager"], []),
@@ -2307,6 +2335,17 @@ class LocalAssistant:
                     ActionButton("Bajar -10%", "hardware_action", {"action": "vol_down"}),
                     ActionButton("Silenciar / Reactivar", "hardware_action", {"action": "vol_mute"}),
                     ActionButton("Fijar 80%", "hardware_action", {"action": "vol_set", "value": 80}),
+                ],
+            )
+
+        if fuzzy_has_any(tokens, norm, ("mouse", "raton", "puntero", "cursor", "sensibilidad", "doble clic")):
+            return AssistantResult(
+                title="Configuración de Mouse y Touchpad",
+                summary="Ajustá rapidez, sensibilidad libinput, perfil sin aceleración, rueda, doble clic y tamaño del cursor (0 MB en reposo).",
+                intent="mouse_config",
+                actions=[
+                    ActionButton("Abrir Configurar Mouse", "run_cmd", {"cmd": ["config-mouse"]}),
+                    ActionButton("Activar / Desactivar Touchpad", "hardware_action", {"action": "touchpad_toggle"}),
                 ],
             )
 

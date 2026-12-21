@@ -46,7 +46,11 @@ cmd_pdf_unir() {
     local out_dir out_file
     out_dir="$(dirname "$1")"
     out_file="$(unique_path "${out_dir}/unido.pdf")"
-    pdfunite "$@" "$out_file"
+    if ! pdfunite "$@" "$out_file" 2>/dev/null; then
+        rm -f "$out_file"
+        notify_user "Unir PDFs" "No se pudieron unir los PDFs (revisá si alguno tiene clave o está dañado)."
+        exit 1
+    fi
     notify_user "PDFs unidos" "Guardado en: $(basename "$out_file")"
 }
 
@@ -63,8 +67,12 @@ cmd_pdf_comprimir() {
         local out_file before_kb after_kb
         out_file="$(unique_path "${f%.[pP][dD][fF]}_liviano.pdf")"
         before_kb=$(( $(stat -c '%s' "$f") / 1024 ))
-        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
-            -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$out_file" "$f"
+        if ! gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
+            -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$out_file" "$f" 2>/dev/null || [[ ! -s "$out_file" ]]; then
+            rm -f "$out_file"
+            notify_user "Comprimir PDF" "No se pudo comprimir $(basename "$f") (puede tener clave o estar dañado)."
+            continue
+        fi
         after_kb=$(( $(stat -c '%s' "$out_file") / 1024 ))
         notify_user "PDF comprimido" "$(basename "$out_file"): ${before_kb} KB -> ${after_kb} KB"
     done
@@ -110,6 +118,7 @@ cmd_pdf_ocr() {
         if [[ -s "$out_file" ]]; then
             notify_user "PDF buscable listo" "Guardado en: $(basename "$out_file")"
         else
+            rm -f "$out_file"
             notify_user "OCR PDF" "No se pudo procesar $(basename "$f")."
         fi
     done
@@ -123,11 +132,23 @@ cmd_meta_limpiar() {
         notify_user "Limpiar metadatos" "Falta instalar mat2."
         exit 1
     fi
+    local ok_count=0 fail_count=0
     for f in "$@"; do
         [[ -f "$f" ]] || continue
-        mat2 "$f" >/dev/null 2>&1 || true
+        if mat2 "$f" >/dev/null 2>&1; then
+            ok_count=$((ok_count + 1))
+        else
+            fail_count=$((fail_count + 1))
+        fi
     done
-    notify_user "Metadatos limpiados" "Se guardaron copias limpias (*.cleaned.*) en la misma carpeta."
+    if [[ "$ok_count" -gt 0 && "$fail_count" -eq 0 ]]; then
+        notify_user "Metadatos limpiados" "Se guardaron ${ok_count} copia(s) limpia(s) (*.cleaned.*) en la misma carpeta."
+    elif [[ "$ok_count" -gt 0 ]]; then
+        notify_user "Metadatos limpiados (parcial)" "${ok_count} limpio(s), ${fail_count} fallaron (formato no soportado o protegido)."
+    else
+        notify_user "Limpiar metadatos" "No se pudieron limpiar los metadatos (formato no soportado o error)."
+        exit 1
+    fi
 }
 
 choose_image_preset() {
@@ -256,10 +277,18 @@ cmd_media_audio() {
         local out_file
         if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q "libmp3lame"; then
             out_file="$(unique_path "${base}.mp3")"
-            ffmpeg -y -i "$f" -vn -c:a libmp3lame -q:a 4 "$out_file" >/dev/null 2>&1
+            if ! ffmpeg -y -i "$f" -vn -c:a libmp3lame -q:a 4 "$out_file" >/dev/null 2>&1 || [[ ! -s "$out_file" ]]; then
+                rm -f "$out_file"
+                notify_user "Extraer audio" "No se pudo extraer audio de $(basename "$f") (¿tiene pista de audio?)."
+                continue
+            fi
         else
             out_file="$(unique_path "${base}.m4a")"
-            ffmpeg -y -i "$f" -vn -c:a aac -b:a 128k "$out_file" >/dev/null 2>&1
+            if ! ffmpeg -y -i "$f" -vn -c:a aac -b:a 128k "$out_file" >/dev/null 2>&1 || [[ ! -s "$out_file" ]]; then
+                rm -f "$out_file"
+                notify_user "Extraer audio" "No se pudo extraer audio de $(basename "$f") (¿tiene pista de audio?)."
+                continue
+            fi
         fi
         notify_user "Audio extraído" "Guardado: $(basename "$out_file")"
     done
@@ -279,9 +308,13 @@ cmd_media_comprimir() {
         local out_file
         out_file="$(unique_path "${base}_liviano.mp4")"
         notify_user "Comprimiendo video..." "$(basename "$f") (puede demorar unos segundos)"
-        ffmpeg -y -i "$f" -vf "scale='min(1280,iw)':-2" \
+        if ! ffmpeg -y -i "$f" -vf "scale='min(1280,iw)':-2" \
             -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k \
-            "$out_file" >/dev/null 2>&1
+            "$out_file" >/dev/null 2>&1 || [[ ! -s "$out_file" ]]; then
+            rm -f "$out_file"
+            notify_user "Comprimir video" "No se pudo comprimir $(basename "$f")."
+            continue
+        fi
         notify_user "Video comprimido" "Guardado: $(basename "$out_file")"
     done
 }

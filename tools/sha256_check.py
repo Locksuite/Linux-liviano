@@ -34,11 +34,11 @@ def compute_sha256(path: Path) -> str:
 def format_bytes(size: int) -> str:
     if size < 1024:
         return f"{size} B"
+    val = float(size)
     for unit in ("KB", "MB", "GB"):
-        val = size / 1024.0
+        val /= 1024.0
         if val < 1024.0 or unit == "GB":
             return f"{val:.1f} {unit}"
-        size = int(val)
     return f"{size} B"
 
 
@@ -53,15 +53,14 @@ def compare_hash(computed_hex: str, expected_raw: str) -> str:
 def launch_gui(initial_files: list[str]) -> int:
     root = tk.Tk()
     root.title("Verificador SHA-256 — Linux Liviano")
-    root.geometry("680x440")
-    root.minsize(560, 360)
+    ui_theme.fit_window(root, 720, 460, min_w=540, min_h=435)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
     ui_theme.make_header(
         root,
-        "Verificador de Integridad (SHA-256)",
-        "Comprobá que un archivo descargado no esté dañado ni alterado",
+        "Verificador SHA-256",
+        "Comprobá integridad de archivos descargados",
         icon="🔐",
     )
 
@@ -80,7 +79,8 @@ def launch_gui(initial_files: list[str]) -> int:
 
     txt = tk.Text(
         list_in,
-        height=8,
+        width=48,
+        height=7,
         font=(ui_theme.FONT_MONO, 9),
         bg=ui_theme.BG_PAGE,
         fg=ui_theme.FG_TITLE,
@@ -88,7 +88,7 @@ def launch_gui(initial_files: list[str]) -> int:
         bd=1,
         relief=tk.SOLID,
     )
-    txt.pack(fill=tk.BOTH, expand=True)
+    ui_theme.attach_scrollbars(list_in, txt, horizontal=True).pack(fill=tk.BOTH, expand=True)
     txt.configure(state=tk.DISABLED)
 
     cmp_card, cmp_in = ui_theme.make_card(body, padx=12, pady=10)
@@ -151,7 +151,7 @@ def launch_gui(initial_files: list[str]) -> int:
                     continue
             try:
                 root.after(0, lambda: _apply_hashes(results))
-            except tk.TclError:
+            except (RuntimeError, tk.TclError):
                 pass
 
         def _apply_hashes(results: list[tuple[Path, int, str]]) -> None:

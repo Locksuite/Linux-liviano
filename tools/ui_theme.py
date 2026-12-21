@@ -191,6 +191,39 @@ def make_button(
     )
 
 
+def fit_window(
+    root: tk.Tk | tk.Toplevel,
+    desired_w: int,
+    desired_h: int,
+    min_w: int | None = None,
+    min_h: int | None = None,
+    center: bool = True,
+) -> tuple[int, int]:
+    """Ajusta tamaño y posición de la ventana al monitor real (incluidas notebooks 1024x600)."""
+    try:
+        sw = max(640, int(root.winfo_screenwidth()))
+        sh = max(480, int(root.winfo_screenheight()))
+    except tk.TclError:
+        sw, sh = 1024, 600
+
+    # Reservar margen para barra inferior (38 px) y decoración de ventana (~30 px)
+    max_w = max(420, sw - 24)
+    max_h = max(360, sh - 76)
+    w = min(desired_w, max_w)
+    h = min(desired_h, max_h)
+
+    if center:
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - 38 - h) // 2)
+        root.geometry(f"{w}x{h}+{x}+{y}")
+    else:
+        root.geometry(f"{w}x{h}")
+
+    if min_w is not None and min_h is not None:
+        root.minsize(min(min_w, w), min(min_h, h))
+    return w, h
+
+
 class ScrollableFrame(tk.Frame):
     """Contenedor con scroll fluido compatible con X11 (Button-4/5) y Windows."""
 
@@ -208,10 +241,24 @@ class ScrollableFrame(tk.Frame):
 
         self.inner.bind("<Configure>", self._on_inner_configure)
         self.canvas.bind("<Configure>", self._on_canvas_configure)
-        top = self.winfo_toplevel()
-        top.bind("<MouseWheel>", self._on_mousewheel, add="+")
-        top.bind("<Button-4>", self._on_mousewheel, add="+")
-        top.bind("<Button-5>", self._on_mousewheel, add="+")
+        self._top = self.winfo_toplevel()
+        self._wheel_ids = [
+            ("<MouseWheel>", self._top.bind("<MouseWheel>", self._on_mousewheel, add="+")),
+            ("<Button-4>", self._top.bind("<Button-4>", self._on_mousewheel, add="+")),
+            ("<Button-5>", self._top.bind("<Button-5>", self._on_mousewheel, add="+")),
+        ]
+        self.bind("<Destroy>", self._on_destroy, add="+")
+
+    def _on_destroy(self, event: tk.Event) -> None:
+        if event.widget is not self:
+            return
+        for seq, funcid in self._wheel_ids:
+            if funcid:
+                try:
+                    self._top.unbind(seq, funcid)
+                except tk.TclError:
+                    pass
+        self._wheel_ids.clear()
 
     def _on_inner_configure(self, _event: tk.Event) -> None:
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -220,7 +267,7 @@ class ScrollableFrame(tk.Frame):
         self.canvas.itemconfigure(self._window_id, width=event.width)
 
     def _on_mousewheel(self, event: tk.Event) -> None:
-        if not self.winfo_ismapped():
+        if not self.winfo_exists() or not self.winfo_ismapped():
             return
         widget = self.winfo_containing(event.x_root, event.y_root)
         if widget is None or not (widget == self or str(widget).startswith(str(self) + ".")):
@@ -232,6 +279,29 @@ class ScrollableFrame(tk.Frame):
         elif getattr(event, "delta", 0):
             step = -1 if event.delta > 0 else 1
             self.canvas.yview_scroll(step * 3, "units")
+
+
+def attach_scrollbars(
+    parent: tk.Misc,
+    widget: tk.Widget,
+    horizontal: bool = False,
+) -> tk.Frame:
+    """Envuelve un Treeview, Text o Listbox con barras de desplazamiento ttk."""
+    frame = tk.Frame(parent, bg=parent.cget("bg") if isinstance(parent, tk.Frame) else BG_CARD)
+    frame.rowconfigure(0, weight=1)
+    frame.columnconfigure(0, weight=1)
+
+    vsb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=widget.yview)  # type: ignore[attr-defined]
+    widget.configure(yscrollcommand=vsb.set)  # type: ignore[call-overload]
+    widget.grid(in_=frame, row=0, column=0, sticky="nsew")
+    vsb.grid(row=0, column=1, sticky="ns")
+
+    if horizontal:
+        hsb = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=widget.xview)  # type: ignore[attr-defined]
+        widget.configure(xscrollcommand=hsb.set)  # type: ignore[call-overload]
+        hsb.grid(row=1, column=0, sticky="ew")
+
+    return frame
 
 
 def copy_clipboard(text: str, root: tk.Misc | None = None) -> None:

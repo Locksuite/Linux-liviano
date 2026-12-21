@@ -246,15 +246,14 @@ def launch_meld(files: list[str], parent: tk.Misc | None = None) -> None:
 def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> int:
     root = tk.Tk()
     root.title("Conversor y Herramientas de Archivos — Linux Liviano")
-    root.geometry("760x580")
-    root.minsize(640, 480)
+    ui_theme.fit_window(root, 740, 540, min_w=600, min_h=460)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
     ui_theme.make_header(
         root,
         "Conversor y Herramientas de Archivos",
-        "Convertí documentos, mejorá PDFs, optimizá fotos, limpiá metadatos y compará archivos sin internet",
+        "Documentos, PDFs, fotos, metadatos y comparación sin internet",
         icon="🛠️",
     )
 
@@ -263,14 +262,14 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
     status_var = tk.StringVar(value="Listo.")
 
     nb = ttk.Notebook(root)
-    nb.pack(fill=tk.BOTH, expand=True, padx=14, pady=(12, 8))
+    nb.pack(fill=tk.BOTH, expand=True, padx=12, pady=(10, 6))
 
     tab_doc = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
     tab_pdf = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
     tab_img = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
     tab_priv = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
-    nb.add(tab_doc, text="📄 Convertir Documentos")
-    nb.add(tab_pdf, text="📑 PDF (OCR / Clave / Reparar)")
+    nb.add(tab_doc, text="📄 Documentos")
+    nb.add(tab_pdf, text="📑 PDF")
     nb.add(tab_img, text="🖼️ Imágenes")
     nb.add(tab_priv, text="🧹 Privacidad y Texto")
 
@@ -280,20 +279,23 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
                 res = fn()
             except Exception as exc:  # pragma: no cover
                 res = (False, str(exc), None)
-            root.after(0, lambda: on_done(res))
+            try:
+                root.after(0, lambda: on_done(res))
+            except (RuntimeError, tk.TclError):
+                pass
 
         threading.Thread(target=worker, daemon=True).start()
 
     # ---------------- TAB 1: CONVERTIR DOCUMENTOS (PANDOC + MELD) ----------------
-    c1, in1 = ui_theme.make_card(tab_doc, padx=14, pady=12)
+    c1, in1 = ui_theme.make_card(tab_doc, padx=12, pady=10)
     c1.pack(fill=tk.BOTH, expand=True)
 
     doc_var = tk.StringVar(value=first_file)
     fmt_var = tk.StringVar(value="docx")
 
-    tk.Label(in1, text="Documento de origen (.docx, .odt, .md, .html, .epub, .rtf, .txt):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(anchor="w")
+    tk.Label(in1, text="Documento origen (.docx, .odt, .md, .html, .epub, .rtf, .txt):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(anchor="w")
     r_doc = tk.Frame(in1, bg=ui_theme.BG_CARD)
-    r_doc.pack(fill=tk.X, pady=(4, 12))
+    r_doc.pack(fill=tk.X, pady=(4, 10))
     ttk.Entry(r_doc, textvariable=doc_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
     ui_theme.make_button(
         r_doc,
@@ -305,20 +307,25 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
 
     tk.Label(in1, text="Convertir al formato:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(anchor="w", pady=(0, 4))
     fmt_frame = tk.Frame(in1, bg=ui_theme.BG_CARD)
-    fmt_frame.pack(fill=tk.X, pady=(0, 12))
-    for label, ext in (
-        ("Word (.docx)", "docx"),
-        ("LibreOffice (.odt)", "odt"),
-        ("Libro (.epub)", "epub"),
-        ("Web (.html)", "html"),
-        ("Texto (.txt)", "txt"),
-        ("Markdown (.md)", "md"),
-        ("RTF (.rtf)", "rtf"),
+    fmt_frame.pack(fill=tk.X, pady=(0, 10))
+    for col in range(4):
+        fmt_frame.columnconfigure(col, weight=1)
+    for idx, (label, ext) in enumerate(
+        (
+            ("Word (.docx)", "docx"),
+            ("LibreOffice (.odt)", "odt"),
+            ("Libro (.epub)", "epub"),
+            ("Web (.html)", "html"),
+            ("Texto (.txt)", "txt"),
+            ("Markdown (.md)", "md"),
+            ("RTF (.rtf)", "rtf"),
+        )
     ):
-        ttk.Radiobutton(fmt_frame, text=label, value=ext, variable=fmt_var).pack(side=tk.LEFT, padx=(0, 10))
+        r_i, c_i = divmod(idx, 4)
+        ttk.Radiobutton(fmt_frame, text=label, value=ext, variable=fmt_var).grid(row=r_i, column=c_i, sticky="w", padx=(0, 6), pady=2)
 
     doc_msg = tk.StringVar(value="El archivo convertido se guarda en la misma carpeta sin sobrescribir el original.")
-    tk.Label(in1, textvariable=doc_msg, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=660, justify=tk.LEFT).pack(anchor="w", pady=(4, 12))
+    tk.Label(in1, textvariable=doc_msg, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=540, justify=tk.LEFT).pack(anchor="w", pady=(4, 12))
 
     def do_convert_doc() -> None:
         src = Path(doc_var.get().strip())
@@ -337,11 +344,11 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
 
     b_doc = tk.Frame(in1, bg=ui_theme.BG_CARD)
     b_doc.pack(fill=tk.X)
-    ui_theme.make_button(b_doc, "🔄 Convertir Documento", do_convert_doc, variant="primary").pack(side=tk.LEFT)
-    ui_theme.make_button(b_doc, "⚖️ Comparar 2 archivos (Meld)", lambda: launch_meld(files, root), variant="secondary").pack(side=tk.RIGHT)
+    ui_theme.make_button(b_doc, "🔄 Convertir Documento", do_convert_doc, variant="primary", padx=11, pady=5, font_size=8).pack(side=tk.LEFT)
+    ui_theme.make_button(b_doc, "⚖️ Comparar (Meld)", lambda: launch_meld(files, root), variant="secondary", padx=11, pady=5, font_size=8).pack(side=tk.RIGHT)
 
     # ---------------- TAB 2: PDF (OCR + CLAVE + REPARAR + UNIR/COMPRIMIR) ----------------
-    c2, in2 = ui_theme.make_card(tab_pdf, padx=14, pady=12)
+    c2, in2 = ui_theme.make_card(tab_pdf, padx=12, pady=10)
     c2.pack(fill=tk.BOTH, expand=True)
 
     pdf_var = tk.StringVar(value=first_file if first_file.lower().endswith(".pdf") else "")
@@ -349,7 +356,7 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
 
     tk.Label(in2, text="Archivo PDF:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(anchor="w")
     r_pdf = tk.Frame(in2, bg=ui_theme.BG_CARD)
-    r_pdf.pack(fill=tk.X, pady=(4, 10))
+    r_pdf.pack(fill=tk.X, pady=(4, 8))
     ttk.Entry(r_pdf, textvariable=pdf_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
     ui_theme.make_button(
         r_pdf,
@@ -361,7 +368,7 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
 
     pass_row = tk.Frame(in2, bg=ui_theme.BG_CARD)
     pass_row.pack(fill=tk.X, pady=(0, 8))
-    tk.Label(pass_row, text="Contraseña (solo si protegés o desbloqueás):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT, padx=(0, 8))
+    tk.Label(pass_row, text="Contraseña (solo proteger/desbloquear):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT, padx=(0, 8))
     ttk.Entry(pass_row, textvariable=pdf_pass_var, show="*", width=22).pack(side=tk.LEFT)
 
     ocr_lang_map = {
@@ -374,7 +381,7 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
     lang_row = tk.Frame(in2, bg=ui_theme.BG_CARD)
     lang_row.pack(fill=tk.X, pady=(0, 10))
     tk.Label(lang_row, text="Idiomas OCR:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT, padx=(0, 8))
-    ttk.Combobox(lang_row, textvariable=ocr_lang_var, values=list(ocr_lang_map.keys()), state="readonly", width=36).pack(side=tk.LEFT)
+    ttk.Combobox(lang_row, textvariable=ocr_lang_var, values=list(ocr_lang_map.keys()), state="readonly", width=34).pack(side=tk.LEFT)
 
     def do_pdf_action(action: str) -> None:
         src = Path(pdf_var.get().strip())
@@ -399,25 +406,37 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
 
     grid_pdf = tk.Frame(in2, bg=ui_theme.BG_CARD)
     grid_pdf.pack(fill=tk.X, pady=(4, 10))
-    ui_theme.make_button(grid_pdf, "🔍 Hacer PDF Buscable (OCR)", lambda: do_pdf_action("ocr"), variant="primary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(grid_pdf, "🗜️ Comprimir PDF", lambda: do_pdf_action("compress"), variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(grid_pdf, "🔒 Proteger con Clave", lambda: do_pdf_action("encrypt"), variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(grid_pdf, "🔓 Quitar Clave", lambda: do_pdf_action("decrypt"), variant="secondary").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(grid_pdf, "🩹 Reparar", lambda: do_pdf_action("repair"), variant="secondary").pack(side=tk.LEFT)
+    for col in range(3):
+        grid_pdf.columnconfigure(col, weight=1, uniform="pdfb")
+    for idx, (lbl, act, var) in enumerate(
+        (
+            ("🔍 Hacer PDF Buscable", "ocr", "primary"),
+            ("🗜️ Comprimir PDF", "compress", "secondary"),
+            ("🔒 Proteger con Clave", "encrypt", "secondary"),
+            ("🔓 Quitar Clave", "decrypt", "secondary"),
+            ("🩹 Reparar PDF", "repair", "secondary"),
+        )
+    ):
+        r_i, c_i = divmod(idx, 3)
+        ui_theme.make_button(grid_pdf, lbl, lambda a=act: do_pdf_action(a), variant=var, padx=8, pady=5, font_size=8).grid(
+            row=r_i, column=c_i, sticky="ew", padx=3, pady=3
+        )
 
     extra_pdf = tk.Frame(in2, bg=ui_theme.BG_CARD)
-    extra_pdf.pack(fill=tk.X, pady=(12, 0))
+    extra_pdf.pack(fill=tk.X, pady=(8, 0))
     ui_theme.make_button(
         extra_pdf,
-        "✍️ Anotar / Firmar PDF (Xournal++)",
+        "✍️ Anotar / Firmar (Xournal++)",
         lambda: subprocess.Popen(["xournalpp", *([pdf_var.get()] if pdf_var.get() else [])], start_new_session=True) if shutil.which("xournalpp") else messagebox.showinfo("Falta Xournal++", "Instalá xournalpp.", parent=root),
         variant="ghost",
+        font_size=8,
     ).pack(side=tk.LEFT, padx=(0, 6))
     ui_theme.make_button(
         extra_pdf,
-        "📑 Reordenar / Dividir (PDF Arranger)",
+        "📑 Reordenar (PDF Arranger)",
         lambda: subprocess.Popen(["pdfarranger", *([pdf_var.get()] if pdf_var.get() else [])], start_new_session=True) if shutil.which("pdfarranger") else messagebox.showinfo("Falta PDF Arranger", "Instalá pdfarranger.", parent=root),
         variant="ghost",
+        font_size=8,
     ).pack(side=tk.LEFT)
 
     # ---------------- TAB 3: IMÁGENES ----------------
@@ -440,11 +459,11 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
     ).pack(side=tk.RIGHT)
 
     for label, val in (
-        ("Reducir a máx. 1280 px (JPG 85% liviano)", "resize1280"),
-        ("Reducir a máx. 800 px (JPG 80% web/email)", "resize800"),
+        ("Máx. 1280 px (JPG 85% liviano)", "resize1280"),
+        ("Máx. 800 px (JPG 80% web/email)", "resize800"),
         ("Convertir a JPG (90%)", "jpg90"),
         ("Convertir a PNG optimizado", "png"),
-        ("Optimizar peso sin perder calidad (jpegoptim / optipng)", "optimize"),
+        ("Optimizar peso sin perder calidad (JPG/PNG)", "optimize"),
     ):
         ttk.Radiobutton(in3, text=label, value=val, variable=img_mode).pack(anchor="w", pady=2)
 
@@ -522,8 +541,8 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
     priv_btns = tk.Frame(in4, bg=ui_theme.BG_CARD)
     priv_btns.pack(fill=tk.X, pady=(0, 10))
 
-    priv_txt = tk.Text(in4, height=9, font=(ui_theme.FONT_MONO, 8), bg=ui_theme.BG_PAGE, fg=ui_theme.FG_TITLE, wrap=tk.WORD, bd=1, relief=tk.SOLID)
-    priv_txt.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+    priv_txt = tk.Text(in4, width=44, height=6, font=(ui_theme.FONT_MONO, 8), bg=ui_theme.BG_PAGE, fg=ui_theme.FG_TITLE, wrap=tk.WORD, bd=1, relief=tk.SOLID)
+    ui_theme.attach_scrollbars(in4, priv_txt).pack(fill=tk.BOTH, expand=True, pady=(0, 8))
 
     def show_exif() -> None:
         src = Path(priv_var.get().strip())
@@ -554,18 +573,20 @@ def launch_gui(initial_files: list[str] | None = None, initial_tab: int = 0) -> 
         if not ok:
             messagebox.showerror("Error de codificación", msg, parent=root)
 
-    ui_theme.make_button(priv_btns, "🧹 Limpiar Metadatos (MAT2)", do_clean_mat2, variant="success").pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(priv_btns, "🔎 Ver Metadatos (EXIF)", show_exif, variant="secondary").pack(side=tk.LEFT)
+    ui_theme.make_button(priv_btns, "🧹 Limpiar Metadatos (MAT2)", do_clean_mat2, variant="success", padx=9, pady=4, font_size=8).pack(side=tk.LEFT, padx=(0, 6))
+    ui_theme.make_button(priv_btns, "🔎 Ver Metadatos (EXIF)", show_exif, variant="secondary", padx=9, pady=4, font_size=8).pack(side=tk.LEFT)
 
+    tk.Label(in4, text="Corregir codificación de texto:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8, "bold"), anchor="w").pack(fill=tk.X, pady=(0, 3))
     enc_row = tk.Frame(in4, bg=ui_theme.BG_CARD)
     enc_row.pack(fill=tk.X)
-    tk.Label(enc_row, text="Corregir texto:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8, "bold")).pack(side=tk.LEFT, padx=(0, 6))
-    ui_theme.make_button(enc_row, "Hebreo Win-1255 → UTF-8", lambda: do_fix_encoding("cp1255_utf8"), variant="secondary", font_size=8).pack(side=tk.LEFT, padx=(0, 4))
-    ui_theme.make_button(enc_row, "Latino Win-1252 → UTF-8", lambda: do_fix_encoding("cp1252_utf8"), variant="secondary", font_size=8).pack(side=tk.LEFT, padx=(0, 4))
-    ui_theme.make_button(enc_row, "Saltos Windows → Linux", lambda: do_fix_encoding("dos2unix"), variant="secondary", font_size=8).pack(side=tk.LEFT)
+    for col in range(3):
+        enc_row.columnconfigure(col, weight=1, uniform="enc")
+    ui_theme.make_button(enc_row, "Hebreo 1255 → UTF-8", lambda: do_fix_encoding("cp1255_utf8"), variant="secondary", padx=6, pady=4, font_size=8).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+    ui_theme.make_button(enc_row, "Latino 1252 → UTF-8", lambda: do_fix_encoding("cp1252_utf8"), variant="secondary", padx=6, pady=4, font_size=8).grid(row=0, column=1, sticky="ew", padx=2)
+    ui_theme.make_button(enc_row, "Saltos Win → Linux", lambda: do_fix_encoding("dos2unix"), variant="secondary", padx=6, pady=4, font_size=8).grid(row=0, column=2, sticky="ew", padx=(4, 0))
 
     footer = tk.Frame(root, bg=ui_theme.BG_PAGE, padx=14, pady=6)
-    footer.pack(fill=tk.X)
+    footer.pack(fill=tk.X, side=tk.BOTTOM, before=nb)
     tk.Label(footer, textvariable=status_var, bg=ui_theme.BG_PAGE, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT)
     ui_theme.make_button(footer, "Cerrar", root.destroy, variant="secondary", padx=12, pady=4, font_size=8).pack(side=tk.RIGHT)
 

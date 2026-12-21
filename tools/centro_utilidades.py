@@ -66,6 +66,7 @@ TOOL_CATALOG: list[ToolItem] = [
     ToolItem("selector-simbolos", "Calendario y Notas", "😊", "Selector de Emojis y Símbolos", "Inserta emojis, flechas, checks (✓) y monedas (₪ €).", ("selector-simbolos",), "Win + .", "emojis simbolos shekel"),
 
     # Rescate, Discos y Sistema
+    ToolItem("config-mouse", "Rescate y Sistema", "🖱️", "Configurar Mouse y Touchpad", "Ajustá rapidez, sensibilidad, rueda, cursor y doble clic fácilmente.", ("config-mouse",), "", "mouse raton touchpad sensibilidad velocidad puntero cursor"),
     ToolItem("estado-sistema", "Rescate y Sistema", "📊", "Estado del Sistema y Limpieza", "RAM, zRAM, temperatura, batería, S.M.A.R.T., SFTP LAN y liberar espacio.", ("estado-sistema",), "", "ram disco smart limpiar sftp"),
     ToolItem("rescate-discos", "Rescate y Sistema", "🛟", "Rescate de Archivos, Discos y Respaldos", "Discos USB, Grsync, Timeshift manual y recuperación PhotoRec/TestDisk.", ("rescate-discos",), "", "discos usb photorec testdisk grsync timeshift"),
     ToolItem("whitelist-manager", "Rescate y Sistema", "🛡️", "LockSuite — Gestor de Lista Blanca", "Habilita servicios, aprueba CDNs bloqueados y revisa reglas (pide clave root).", ("pkexec", "/usr/local/bin/whitelist-manager"), "", "internet lista blanca squid bloqueo"),
@@ -110,6 +111,7 @@ def _resolve_command(cmd: tuple[str, ...]) -> list[str] | None:
         return ["drawing"]
     # Fallback local en repo durante pruebas antes de install.sh
     py_map = {
+        "config-mouse": TOOLS_DIR / "config_mouse.py",
         "buscador-contenido": TOOLS_DIR / "buscador_contenido.py",
         "herramientas-archivos": TOOLS_DIR / "herramientas_archivos.py",
         "calendario-hebreo": TOOLS_DIR / "calendario_hebreo.py",
@@ -129,8 +131,7 @@ def _resolve_command(cmd: tuple[str, ...]) -> list[str] | None:
 def launch_gui() -> int:
     root = tk.Tk()
     root.title("Centro de Utilidades — Linux Liviano")
-    root.geometry("980x660")
-    root.minsize(780, 520)
+    ui_theme.fit_window(root, 920, 550, min_w=740, min_h=460)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
@@ -138,21 +139,21 @@ def launch_gui() -> int:
     container.pack(fill=tk.BOTH, expand=True)
 
     # Barra lateral oscura estilo LockSuite / Windows 11 Settings
-    sidebar = tk.Frame(container, bg=ui_theme.BG_DARK, width=220)
+    sidebar = tk.Frame(container, bg=ui_theme.BG_DARK, width=190)
     sidebar.pack(side=tk.LEFT, fill=tk.Y)
     sidebar.pack_propagate(False)
 
-    brand = tk.Frame(sidebar, bg=ui_theme.BG_DARK, padx=18, pady=20)
+    brand = tk.Frame(sidebar, bg=ui_theme.BG_DARK, padx=14, pady=16)
     brand.pack(fill=tk.X)
-    tk.Label(brand, text="🧰 Utilidades", bg=ui_theme.BG_DARK, fg=ui_theme.FG_WHITE, font=(ui_theme.FONT_UI, 15, "bold"), anchor="w").pack(fill=tk.X)
-    tk.Label(brand, text="0 MB RAM cuando está cerrado", bg=ui_theme.BG_DARK, fg=ui_theme.FG_SUBTLE, font=(ui_theme.FONT_UI, 8), anchor="w").pack(fill=tk.X, pady=(2, 0))
+    tk.Label(brand, text="🧰 Utilidades", bg=ui_theme.BG_DARK, fg=ui_theme.FG_WHITE, font=(ui_theme.FONT_UI, 13, "bold"), anchor="w").pack(fill=tk.X)
+    tk.Label(brand, text="0 MB RAM al cerrar", bg=ui_theme.BG_DARK, fg=ui_theme.FG_SUBTLE, font=(ui_theme.FONT_UI, 8), anchor="w").pack(fill=tk.X, pady=(2, 0))
 
     current_cat = ["Todas"]
     search_var = tk.StringVar()
     status_var = tk.StringVar(value="Elegí cualquier herramienta para abrirla al instante.")
     nav_btns: dict[str, tk.Button] = {}
 
-    nav_box = tk.Frame(sidebar, bg=ui_theme.BG_DARK, padx=10)
+    nav_box = tk.Frame(sidebar, bg=ui_theme.BG_DARK, padx=8)
     nav_box.pack(fill=tk.X)
 
     def select_category(cat: str) -> None:
@@ -169,8 +170,8 @@ def launch_gui() -> int:
             nav_box,
             text=cat,
             anchor="w",
-            padx=12,
-            pady=8,
+            padx=10,
+            pady=7,
             bd=0,
             relief=tk.FLAT,
             bg=ui_theme.BG_PRIMARY if cat == "Todas" else ui_theme.BG_DARK,
@@ -190,17 +191,16 @@ def launch_gui() -> int:
 
     top_bar = tk.Frame(right, bg=ui_theme.BG_CARD, highlightbackground=ui_theme.BORDER_CARD, highlightthickness=1)
     top_bar.pack(fill=tk.X)
-    top_in = tk.Frame(top_bar, bg=ui_theme.BG_CARD, padx=18, pady=12)
+    top_in = tk.Frame(top_bar, bg=ui_theme.BG_CARD, padx=14, pady=10)
     top_in.pack(fill=tk.X)
     tk.Label(top_in, text="🔍", bg=ui_theme.BG_CARD, fg=ui_theme.FG_SUBTLE, font=(ui_theme.FONT_UI, 11)).pack(side=tk.LEFT, padx=(0, 8))
     search_entry = ttk.Entry(top_in, textvariable=search_var, font=(ui_theme.FONT_UI, 10))
-    search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=3)
+    search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=2)
 
     sv = ui_theme.ScrollableFrame(right, bg=ui_theme.BG_APP)
-    sv.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
+    sv.pack(fill=tk.BOTH, expand=True, padx=12, pady=10)
     grid_host = sv.inner
-    grid_host.columnconfigure(0, weight=1, uniform="col")
-    grid_host.columnconfigure(1, weight=1, uniform="col")
+    current_cols = [2]
 
     def open_item(item: ToolItem) -> None:
         resolved = _resolve_command(item.cmd)
@@ -214,33 +214,49 @@ def launch_gui() -> int:
         subprocess.Popen(resolved, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         status_var.set(f"Abriendo {item.title}...")
 
+    def _compute_cols_and_wrap() -> tuple[int, int, int]:
+        cw = sv.canvas.winfo_width()
+        if cw <= 1:
+            cw = max(root.winfo_width() - 220, 480)
+        cols = 2 if cw >= 620 else 1
+        card_w = max(210, (cw - (28 if cols == 2 else 24)) // cols)
+        title_wrap = max(110, card_w - 150)
+        desc_wrap = max(140, card_w - 56)
+        return cols, title_wrap, desc_wrap
+
     def render_cards(*_args: object) -> None:
+        cols, title_wrap, desc_wrap = _compute_cols_and_wrap()
+        current_cols[0] = cols
         for child in grid_host.winfo_children():
             child.destroy()
+        for c_idx in range(2):
+            grid_host.columnconfigure(c_idx, weight=1 if c_idx < cols else 0, uniform="col" if c_idx < cols else "")
         items = filter_tools(search_var.get(), current_cat[0])
         if not items:
-            tk.Label(grid_host, text="No se encontraron herramientas para esa búsqueda.", bg=ui_theme.BG_APP, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 10)).grid(row=0, column=0, columnspan=2, pady=30)
+            tk.Label(grid_host, text="No se encontraron herramientas para esa búsqueda.", bg=ui_theme.BG_APP, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 10)).grid(row=0, column=0, columnspan=cols, pady=30)
             return
         for idx, item in enumerate(items):
-            r, c = divmod(idx, 2)
-            card, inner = ui_theme.make_card(grid_host, padx=14, pady=12)
-            card.grid(row=r, column=c, sticky="nsew", padx=(0, 8) if c == 0 else (8, 0), pady=(0, 10))
+            r, c = divmod(idx, cols)
+            card, inner = ui_theme.make_card(grid_host, padx=12, pady=10)
+            pad_x = ((0, 6) if c == 0 else (6, 0)) if cols == 2 else (0, 2)
+            card.grid(row=r, column=c, sticky="nsew", padx=pad_x, pady=(0, 8))
 
             top = tk.Frame(inner, bg=ui_theme.BG_CARD)
             top.pack(fill=tk.X)
-            tk.Label(top, text=item.icon, bg=ui_theme.BG_CARD, font=(ui_theme.FONT_UI, 14)).pack(side=tk.LEFT, padx=(0, 8))
-            tk.Label(top, text=item.title, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 10, "bold"), anchor="w", wraplength=240, justify=tk.LEFT).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            tk.Label(top, text=item.icon, bg=ui_theme.BG_CARD, font=(ui_theme.FONT_UI, 12)).pack(side=tk.LEFT, padx=(0, 6))
+            tk.Label(top, text=item.title, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold"), anchor="w", wraplength=title_wrap, justify=tk.LEFT).pack(side=tk.LEFT, fill=tk.X, expand=True)
             if item.shortcut:
-                tk.Label(top, text=item.shortcut, bg=ui_theme.BG_INFO_SOFT, fg=ui_theme.FG_INFO, font=(ui_theme.FONT_MONO, 8, "bold"), padx=6, pady=2).pack(side=tk.RIGHT)
+                tk.Label(top, text=item.shortcut, bg=ui_theme.BG_INFO_SOFT, fg=ui_theme.FG_INFO, font=(ui_theme.FONT_MONO, 7, "bold"), padx=5, pady=2).pack(side=tk.RIGHT)
 
-            tk.Label(inner, text=item.description, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=310, justify=tk.LEFT, anchor="w").pack(fill=tk.X, pady=(6, 10))
+            tk.Label(inner, text=item.description, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=desc_wrap, justify=tk.LEFT, anchor="w").pack(fill=tk.X, pady=(5, 8))
             tk.Frame(inner, bg=ui_theme.BG_CARD).pack(fill=tk.BOTH, expand=True)
             bot = tk.Frame(inner, bg=ui_theme.BG_CARD)
             bot.pack(fill=tk.X)
             tk.Label(bot, text=item.category, bg=ui_theme.BG_CARD, fg=ui_theme.FG_SUBTLE, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT)
-            ui_theme.make_button(bot, "Abrir", lambda it=item: open_item(it), variant="primary", padx=12, pady=4, font_size=8).pack(side=tk.RIGHT)
+            ui_theme.make_button(bot, "Abrir", lambda it=item: open_item(it), variant="primary", padx=10, pady=3, font_size=8).pack(side=tk.RIGHT)
 
     search_after = [None]
+    resize_after = [None]
 
     def schedule_render(*_args: object) -> None:
         if search_after[0] is not None:
@@ -250,13 +266,25 @@ def launch_gui() -> int:
                 pass
         search_after[0] = root.after(100, render_cards)
 
+    def _on_canvas_resize(event: tk.Event) -> None:
+        new_cols = 2 if event.width >= 620 else 1
+        if new_cols != current_cols[0]:
+            if resize_after[0] is not None:
+                try:
+                    root.after_cancel(resize_after[0])
+                except tk.TclError:
+                    pass
+            resize_after[0] = root.after(80, render_cards)
+
+    sv.canvas.bind("<Configure>", _on_canvas_resize, add="+")
     search_var.trace_add("write", schedule_render)
 
-    footer = tk.Frame(right, bg=ui_theme.BG_PAGE, padx=16, pady=6)
+    footer = tk.Frame(right, bg=ui_theme.BG_PAGE, padx=14, pady=6)
     footer.pack(fill=tk.X)
     tk.Label(footer, textvariable=status_var, bg=ui_theme.BG_PAGE, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT)
     ui_theme.make_button(footer, "Cerrar", root.destroy, variant="secondary", padx=12, pady=4, font_size=8).pack(side=tk.RIGHT)
 
+    root.update_idletasks()
     render_cards()
     search_entry.focus_set()
     root.bind("<Escape>", lambda _e: root.destroy())

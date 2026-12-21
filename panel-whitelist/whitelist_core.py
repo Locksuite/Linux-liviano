@@ -469,7 +469,7 @@ def normalize_domain(raw: str, include_subdomains: bool = True) -> str:
     if ascii_host == PLACEHOLDER_SENTINEL.lstrip("."):
         raise ValueError("Dominio reservado del sistema.")
 
-    use_wildcard = include_subdomains or (had_leading_dot and include_subdomains)
+    use_wildcard = bool(include_subdomains)
     return f".{ascii_host}" if use_wildcard else ascii_host
 
 
@@ -1170,21 +1170,39 @@ def apply_config_atomically(
                 backups.append((target, None))
 
         # 2. Escribir temporales en el directorio destino y reemplazar atómicamente
-        for target, content in live_targets.items():
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=str(target.parent),
-                delete=False,
-                prefix=f".{target.name}.",
-                suffix=".tmp",
-            ) as tf_live:
-                tf_live.write(content)
-                tmp_live = Path(tf_live.name)
-                tmp_stage_paths.append(tmp_live)
-            _ensure_proxy_perms(tmp_live)
-            os.replace(tmp_live, target)
-            tmp_stage_paths.remove(tmp_live)
+        def _restore_backups() -> None:
+            for target, bak in backups:
+                if bak is not None and bak.exists():
+                    try:
+                        shutil.copy2(bak, target)
+                        _ensure_proxy_perms(target)
+                    except OSError:
+                        pass
+                elif bak is None and target.exists():
+                    try:
+                        target.unlink()
+                    except OSError:
+                        pass
+
+        try:
+            for target, content in live_targets.items():
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=str(target.parent),
+                    delete=False,
+                    prefix=f".{target.name}.",
+                    suffix=".tmp",
+                ) as tf_live:
+                    tf_live.write(content)
+                    tmp_live = Path(tf_live.name)
+                    tmp_stage_paths.append(tmp_live)
+                _ensure_proxy_perms(tmp_live)
+                os.replace(tmp_live, target)
+                tmp_stage_paths.remove(tmp_live)
+        except OSError as exc:
+            _restore_backups()
+            raise WhitelistApplyError(f"Error al escribir archivos de lista blanca (estado revertido): {exc}") from exc
 
         # 3. Recargar Squid (con rollback completo si falla)
         reload_proc = subprocess.run(
@@ -1195,15 +1213,7 @@ def apply_config_atomically(
         )
         if reload_proc.returncode != 0:
             detail = (reload_proc.stderr or reload_proc.stdout or "Fallo al recargar Squid").strip()
-            for target, bak in backups:
-                if bak is not None and bak.exists():
-                    shutil.copy2(bak, target)
-                    _ensure_proxy_perms(target)
-                elif bak is None and target.exists():
-                    try:
-                        target.unlink()
-                    except OSError:
-                        pass
+            _restore_backups()
             subprocess.run(list(reload_cmd), capture_output=True, text=True, check=False)
             raise WhitelistApplyError(
                 f"Se revirtió al estado anterior porque Squid no pudo recargarse:\n{detail}"

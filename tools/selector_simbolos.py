@@ -100,8 +100,8 @@ def copy_to_clipboard(text: str, tk_root: tk.Tk | None = None) -> None:
 def launch_picker() -> int:
     root = tk.Tk()
     root.title("Emojis y Símbolos (Win + .)")
-    root.geometry("500x430")
-    root.resizable(False, False)
+    ui_theme.fit_window(root, 500, 490, min_w=440, min_h=410)
+    root.resizable(True, True)
     root.configure(bg=ui_theme.BG_APP)
     try:
         root.attributes("-topmost", True)
@@ -133,6 +133,7 @@ def launch_picker() -> int:
     pill_buttons: dict[str, tk.Button] = {}
 
     sv = ui_theme.ScrollableFrame(main_frame, bg=ui_theme.BG_CARD)
+    sv.canvas.configure(width=320, height=180)
     sv.pack(fill=tk.BOTH, expand=True)
     sv.configure(highlightbackground=ui_theme.BORDER_CARD, highlightthickness=1)
     grid_frame = sv.inner
@@ -160,7 +161,7 @@ def launch_picker() -> int:
             text=cat,
             bd=0,
             relief=tk.FLAT,
-            padx=9,
+            padx=6,
             pady=4,
             font=(ui_theme.FONT_UI, 8, "bold" if cat == "Todos" else "normal"),
             bg=ui_theme.BG_PRIMARY if cat == "Todos" else ui_theme.BG_MUTED_BTN,
@@ -168,7 +169,7 @@ def launch_picker() -> int:
             cursor="hand2",
             command=lambda c=cat: set_category(c),
         )
-        b.pack(side=tk.LEFT, padx=(0, 4))
+        b.pack(side=tk.LEFT, padx=(0, 3))
         pill_buttons[cat] = b
 
     def render_grid(*_args: object) -> None:
@@ -176,14 +177,14 @@ def launch_picker() -> int:
         for child in grid_frame.winfo_children():
             child.destroy()
         current_items = filter_catalog(search_var.get(), cat_var.get())
-        cols = 7
+        cols = 6
         for idx, (sym, name, _cat, _kw) in enumerate(current_items):
             r, c = divmod(idx, cols)
             btn = tk.Button(
                 grid_frame,
                 text=sym,
-                font=(ui_theme.FONT_UI, 15),
-                width=3,
+                font=(ui_theme.FONT_UI, 13),
+                width=2,
                 bg=ui_theme.BG_PAGE,
                 fg=ui_theme.FG_TITLE,
                 activebackground=ui_theme.BG_INFO_SOFT,

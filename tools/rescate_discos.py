@@ -19,7 +19,11 @@ for _cand_dir in (TOOLS_DIR, LIB_DIR):
 import ui_theme  # noqa: E402
 
 
-def _run_tool(cmd: list[str], title: str, root: tk.Misc, warn_msg: str = "") -> None:
+def _run_tool(cmd: list[str], title: str, root: tk.Misc, warn_msg: str = "", required_bin: str | None = None) -> None:
+    check_bin = required_bin or cmd[0]
+    if not shutil.which(check_bin):
+        messagebox.showinfo(title, f"No se encontró '{check_bin}'. Ejecutá Fase 5 para instalarlo.", parent=root)
+        return
     if not shutil.which(cmd[0]):
         messagebox.showinfo(title, f"No se encontró '{cmd[0]}'. Ejecutá Fase 5 para instalarlo.", parent=root)
         return
@@ -31,103 +35,117 @@ def _run_tool(cmd: list[str], title: str, root: tk.Misc, warn_msg: str = "") -> 
 def launch_gui() -> int:
     root = tk.Tk()
     root.title("Rescate de Archivos, Discos y Respaldos — Linux Liviano")
-    root.geometry("760x560")
-    root.minsize(640, 480)
+    ui_theme.fit_window(root, 740, 530, min_w=600, min_h=440)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
     ui_theme.make_header(
         root,
         "Rescate de Archivos, Discos y Respaldos",
-        "Herramientas seguras para USBs, copias de seguridad y recuperación de datos (0 MB en reposo)",
+        "Herramientas seguras para USBs, copias y recuperación (0 MB en reposo)",
         icon="🛟",
     )
 
     sv = ui_theme.ScrollableFrame(root, bg=ui_theme.BG_APP)
-    sv.pack(fill=tk.BOTH, expand=True, padx=14, pady=12)
+    sv.pack(fill=tk.BOTH, expand=True, padx=14, pady=10)
     body = sv.inner
 
     tools_spec = [
         (
             "💿 Discos y USB (GNOME Disks)",
-            "Formatear pendrives, grabar imágenes ISO en USB, montar memorias cifradas (LUKS) y ver estado del disco.",
+            "Formatear pendrives, grabar imágenes ISO, montar cifrados (LUKS) y ver estado del disco.",
             "Abrir Discos",
             "primary",
             lambda: _run_tool(["gnome-disks"], "Discos", root),
         ),
         (
-            "📦 Respaldo Incremental a Disco Externo (Grsync)",
-            "Copia solo los archivos nuevos o modificados hacia un pendrive o disco externo de forma visual y segura.",
+            "📦 Respaldo Incremental (Grsync)",
+            "Copia solo archivos nuevos o modificados hacia un pendrive o disco externo.",
             "Abrir Grsync",
             "primary",
             lambda: _run_tool(["grsync"], "Respaldo Grsync", root),
         ),
         (
-            "⏪ Puntos de Restauración del Sistema (Timeshift)",
-            "Crea o restaura una foto manual del sistema Linux antes de un cambio grande (requiere clave root).",
+            "⏪ Puntos de Restauración (Timeshift)",
+            "Crea o restaura una foto manual del sistema Linux (requiere clave root).",
             "Abrir Timeshift",
             "secondary",
-            lambda: _run_tool(["pkexec", "timeshift-gtk"], "Timeshift", root),
+            lambda: _run_tool(["pkexec", "timeshift-gtk"], "Timeshift", root, required_bin="timeshift-gtk"),
         ),
         (
             "🧩 Información de Hardware (Hardinfo2)",
-            "Muestra procesador, memoria, placa madre, USB conectados y sensores de forma visual (similar a CPU-Z).",
-            "Abrir Hardinfo2",
+            "Muestra procesador, memoria, placa madre, USB conectados y sensores.",
+            "Abrir Hardware",
             "secondary",
             lambda: _run_tool(["hardinfo2"] if shutil.which("hardinfo2") else ["hardinfo"], "Hardware", root),
         ),
         (
             "🔎 Recuperar Archivos Borrados (PhotoRec)",
-            "Escanea un pendrive, tarjeta SD o disco para rescatar fotos y documentos borrados por accidente (requiere root).",
+            "Rescata fotos y documentos borrados de pendrive, SD o disco (requiere root).",
             "Iniciar PhotoRec",
             "danger",
             lambda: _run_tool(
-                ["xfce4-terminal", "--title=PhotoRec (Recuperar Archivos)", "-x", "pkexec", "photorec"],
+                [
+                    "xfce4-terminal",
+                    "--title=PhotoRec (Recuperar Archivos)",
+                    "-x",
+                    "bash",
+                    "-c",
+                    'pkexec env TERM="${TERM:-xterm-256color}" photorec; echo; read -r -p "Enter para cerrar..."',
+                ],
                 "Recuperación con PhotoRec",
                 root,
                 "IMPORTANTE antes de empezar:\n\n"
                 "1. Guardá los archivos recuperados en OTRO disco o carpeta distinta a la dañada para no sobrescribir datos.\n"
                 "2. Navegá con las flechas del teclado y Enter.\n\n¿Continuar y pedir clave root?",
+                required_bin="photorec",
             ),
         ),
         (
-            "🧱 Reparar Particiones Perdidas (TestDisk)",
-            "Herramienta experta para recuperar tablas de particiones dañadas en discos o USBs (requiere clave root).",
+            "🧱 Reparar Particiones (TestDisk)",
+            "Recupera tablas de particiones dañadas en discos o USBs (requiere clave root).",
             "Iniciar TestDisk",
             "danger",
             lambda: _run_tool(
-                ["xfce4-terminal", "--title=TestDisk (Particiones)", "-x", "pkexec", "testdisk"],
+                [
+                    "xfce4-terminal",
+                    "--title=TestDisk (Particiones)",
+                    "-x",
+                    "bash",
+                    "-c",
+                    'pkexec env TERM="${TERM:-xterm-256color}" testdisk; echo; read -r -p "Enter para cerrar..."',
+                ],
                 "TestDisk",
                 root,
                 "TestDisk modificará tablas de partición solo si confirmás escribir cambios.\n¿Continuar y pedir clave root?",
+                required_bin="testdisk",
             ),
         ),
     ]
 
     for title, desc, btn_txt, variant, cmd_fn in tools_spec:
-        card, inner = ui_theme.make_card(body, padx=14, pady=12)
-        card.pack(fill=tk.X, pady=(0, 10))
+        card, inner = ui_theme.make_card(body, padx=10, pady=9)
+        card.pack(fill=tk.X, pady=(0, 8))
         left = tk.Frame(inner, bg=ui_theme.BG_CARD)
-        left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 12))
-        tk.Label(left, text=title, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 10, "bold"), anchor="w").pack(fill=tk.X)
-        tk.Label(left, text=desc, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=510, justify=tk.LEFT, anchor="w").pack(fill=tk.X, pady=(3, 0))
-        ui_theme.make_button(inner, btn_txt, cmd_fn, variant=variant, padx=14, pady=6).pack(side=tk.RIGHT)
+        left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
+        tk.Label(left, text=title, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold"), anchor="w").pack(fill=tk.X)
+        tk.Label(left, text=desc, bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=340, justify=tk.LEFT, anchor="w").pack(fill=tk.X, pady=(2, 0))
+        ui_theme.make_button(inner, btn_txt, cmd_fn, variant=variant, padx=9, pady=5, font_size=8).pack(side=tk.RIGHT)
 
-    # Tarjeta informativa para gddrescue / partclone
-    info_card, info_in = ui_theme.make_card(body, bg=ui_theme.BG_PAGE, padx=14, pady=10)
+    info_card, info_in = ui_theme.make_card(body, bg=ui_theme.BG_PAGE, padx=10, pady=8)
     info_card.pack(fill=tk.X)
     tk.Label(
         info_in,
-        text="ℹ️ Herramientas avanzadas también instaladas en terminal: ddrescue (clonar disco con sectores dañados), partclone y htop.",
+        text="ℹ️ Terminal: también disponibles ddrescue (clonar disco con sectores dañados), partclone y htop.",
         bg=ui_theme.BG_PAGE,
         fg=ui_theme.FG_TEXT,
         font=(ui_theme.FONT_UI, 8),
-        wraplength=680,
+        wraplength=460,
         justify=tk.LEFT,
     ).pack(anchor="w")
 
     footer = tk.Frame(root, bg=ui_theme.BG_PAGE, padx=14, pady=6)
-    footer.pack(fill=tk.X)
+    footer.pack(fill=tk.X, side=tk.BOTTOM, before=sv)
     ui_theme.make_button(footer, "Cerrar", root.destroy, variant="secondary", padx=12, pady=4, font_size=8).pack(side=tk.RIGHT)
 
     root.bind("<Escape>", lambda _e: root.destroy())

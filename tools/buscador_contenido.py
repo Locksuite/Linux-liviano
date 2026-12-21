@@ -349,15 +349,14 @@ def move_to_trash_safe(path: Path) -> bool:
 def launch_gui(initial_folder: str | None = None, initial_query: str = "", initial_tab: int = 0) -> int:
     root = tk.Tk()
     root.title("Buscador Avanzado y Duplicados — Linux Liviano")
-    root.geometry("900x640")
-    root.minsize(740, 520)
+    ui_theme.fit_window(root, 880, 550, min_w=710, min_h=510)
     root.configure(bg=ui_theme.BG_APP)
     ui_theme.apply_base_style(root)
 
     ui_theme.make_header(
         root,
         "Buscador Avanzado de Archivos y Duplicados",
-        "Buscá texto dentro de PDFs/Word/código, filtrá archivos por tamaño o limpiá copias repetidas",
+        "Buscá texto en PDFs/Word/código, filtrá por tamaño o limpiá copias repetidas",
         icon="🔎",
     )
 
@@ -366,9 +365,9 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
     status_var = tk.StringVar(value="Listo • Doble clic en cualquier resultado para abrir el archivo.")
 
     # Barra superior común de carpeta
-    dir_card, dir_in = ui_theme.make_card(root, padx=14, pady=8)
-    dir_card.pack(fill=tk.X, padx=14, pady=(12, 6))
-    tk.Label(dir_in, text="📁 Carpeta:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(side=tk.LEFT, padx=(0, 8))
+    dir_card, dir_in = ui_theme.make_card(root, padx=12, pady=7)
+    dir_card.pack(fill=tk.X, padx=12, pady=(8, 4))
+    tk.Label(dir_in, text="📁 Carpeta:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
     ttk.Entry(dir_in, textvariable=folder_var, font=(ui_theme.FONT_UI, 9)).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
 
     def choose_folder() -> None:
@@ -376,7 +375,7 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
         if chosen:
             folder_var.set(chosen)
 
-    ui_theme.make_button(dir_in, "Examinar...", choose_folder, variant="secondary", padx=10, pady=4, font_size=8).pack(side=tk.LEFT)
+    ui_theme.make_button(dir_in, "Examinar...", choose_folder, variant="secondary", padx=8, pady=4, font_size=8).pack(side=tk.LEFT)
     for lbl, sub in (("Descargas", "Descargas"), ("Documentos", "Documentos"), ("Inicio", "")):
         p = (Path.home() / sub) if sub else Path.home()
         if p.is_dir():
@@ -385,25 +384,25 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
                 lbl,
                 lambda target=str(p): folder_var.set(target),
                 variant="ghost",
-                padx=7,
+                padx=6,
                 pady=4,
                 font_size=8,
-            ).pack(side=tk.LEFT, padx=(4, 0))
+            ).pack(side=tk.LEFT, padx=(3, 0))
 
     nb = ttk.Notebook(root)
-    nb.pack(fill=tk.BOTH, expand=True, padx=14, pady=6)
+    nb.pack(fill=tk.BOTH, expand=True, padx=12, pady=4)
 
-    tab_txt = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
-    tab_name = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
-    tab_dup = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=8)
-    nb.add(tab_txt, text="📝 Texto dentro de archivos")
-    nb.add(tab_name, text="📂 Buscar por nombre y tamaño")
-    nb.add(tab_dup, text="♻️ Archivos duplicados")
+    tab_txt = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=6)
+    tab_name = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=6)
+    tab_dup = tk.Frame(nb, bg=ui_theme.BG_APP, padx=8, pady=6)
+    nb.add(tab_txt, text="📝 Texto en archivos")
+    nb.add(tab_name, text="📂 Nombre y tamaño")
+    nb.add(tab_dup, text="♻️ Duplicados")
 
     stop_ev = threading.Event()
 
     # ---------------- TAB 1: TEXTO DENTRO DE ARCHIVOS ----------------
-    c1, in1 = ui_theme.make_card(tab_txt, padx=12, pady=10)
+    c1, in1 = ui_theme.make_card(tab_txt, padx=12, pady=8)
     c1.pack(fill=tk.BOTH, expand=True)
 
     q_row = tk.Frame(in1, bg=ui_theme.BG_CARD)
@@ -417,20 +416,20 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
         "Solo Texto y Código": "text",
     }
 
-    q_entry = ttk.Entry(q_row, textvariable=q_var, font=(ui_theme.FONT_UI, 10))
-    q_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=3, padx=(0, 8))
-    ttk.Combobox(q_row, textvariable=scope_var, values=list(scope_map.keys()), state="readonly", width=26).pack(side=tk.LEFT, padx=(0, 8))
+    q_entry = ttk.Entry(q_row, textvariable=q_var, font=(ui_theme.FONT_UI, 9))
+    q_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=2, padx=(0, 6))
+    ttk.Combobox(q_row, textvariable=scope_var, values=list(scope_map.keys()), state="readonly", width=22).pack(side=tk.LEFT, padx=(0, 6))
 
-    tree_txt = ttk.Treeview(in1, columns=("file", "line", "snippet", "folder"), show="headings", height=12)
+    tree_txt = ttk.Treeview(in1, columns=("file", "line", "snippet", "folder"), show="headings", height=5)
     tree_txt.heading("file", text="Archivo")
     tree_txt.heading("line", text="Línea")
     tree_txt.heading("snippet", text="Coincidencia encontrada")
     tree_txt.heading("folder", text="Carpeta")
-    tree_txt.column("file", width=190)
-    tree_txt.column("line", width=55, anchor=tk.CENTER)
-    tree_txt.column("snippet", width=340)
-    tree_txt.column("folder", width=200)
-    tree_txt.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
+    tree_txt.column("file", width=155)
+    tree_txt.column("line", width=48, anchor=tk.CENTER)
+    tree_txt.column("snippet", width=235)
+    tree_txt.column("folder", width=145)
+    ui_theme.attach_scrollbars(in1, tree_txt).pack(fill=tk.BOTH, expand=True, pady=(0, 8))
 
     txt_paths: dict[str, Path] = {}
 
@@ -451,7 +450,10 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
 
         def worker() -> None:
             hits = search_content(folder, phrase, scope=sc, stop_event=stop_ev)
-            root.after(0, lambda: _show_text_hits(hits))
+            try:
+                root.after(0, lambda: _show_text_hits(hits))
+            except (RuntimeError, tk.TclError):
+                pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -479,33 +481,33 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
     ui_theme.make_button(b1_row, "Abrir carpeta contenedora", lambda: open_selected_txt(True), variant="secondary", font_size=8).pack(side=tk.LEFT)
 
     # ---------------- TAB 2: POR NOMBRE / TAMAÑO ----------------
-    c2, in2 = ui_theme.make_card(tab_name, padx=12, pady=10)
+    c2, in2 = ui_theme.make_card(tab_name, padx=12, pady=8)
     c2.pack(fill=tk.BOTH, expand=True)
 
     n_row = tk.Frame(in2, bg=ui_theme.BG_CARD)
-    n_row.pack(fill=tk.X, pady=(0, 8))
+    n_row.pack(fill=tk.X, pady=(0, 6))
     n_var = tk.StringVar()
     ext_var = tk.StringVar()
     min_mb_var = tk.StringVar(value="0")
 
     tk.Label(n_row, text="Nombre:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TEXT, font=(ui_theme.FONT_UI, 8, "bold")).pack(side=tk.LEFT)
-    n_entry = ttk.Entry(n_row, textvariable=n_var, width=22)
-    n_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 10))
-    tk.Label(n_row, text="Ext (ej: .pdf,.jpg):", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TEXT, font=(ui_theme.FONT_UI, 8, "bold")).pack(side=tk.LEFT)
-    ttk.Entry(n_row, textvariable=ext_var, width=14).pack(side=tk.LEFT, padx=(4, 10))
+    n_entry = ttk.Entry(n_row, textvariable=n_var, width=16)
+    n_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 6))
+    tk.Label(n_row, text="Ext:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TEXT, font=(ui_theme.FONT_UI, 8, "bold")).pack(side=tk.LEFT)
+    ttk.Entry(n_row, textvariable=ext_var, width=9).pack(side=tk.LEFT, padx=(3, 6))
     tk.Label(n_row, text="Mín MB:", bg=ui_theme.BG_CARD, fg=ui_theme.FG_TEXT, font=(ui_theme.FONT_UI, 8, "bold")).pack(side=tk.LEFT)
-    ttk.Combobox(n_row, textvariable=min_mb_var, values=["0", "1", "10", "50", "100", "500"], width=6).pack(side=tk.LEFT, padx=(4, 8))
+    ttk.Combobox(n_row, textvariable=min_mb_var, values=["0", "1", "10", "50", "100", "500"], width=5).pack(side=tk.LEFT, padx=(3, 6))
 
-    tree_name = ttk.Treeview(in2, columns=("file", "size", "date", "folder"), show="headings", height=12)
+    tree_name = ttk.Treeview(in2, columns=("file", "size", "date", "folder"), show="headings", height=5)
     tree_name.heading("file", text="Archivo")
     tree_name.heading("size", text="Tamaño")
     tree_name.heading("date", text="Modificado")
     tree_name.heading("folder", text="Carpeta")
-    tree_name.column("file", width=230)
-    tree_name.column("size", width=90, anchor=tk.E)
-    tree_name.column("date", width=130, anchor=tk.CENTER)
-    tree_name.column("folder", width=300)
-    tree_name.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
+    tree_name.column("file", width=180)
+    tree_name.column("size", width=75, anchor=tk.E)
+    tree_name.column("date", width=115, anchor=tk.CENTER)
+    tree_name.column("folder", width=220)
+    ui_theme.attach_scrollbars(in2, tree_name).pack(fill=tk.BOTH, expand=True, pady=(0, 8))
     name_paths: dict[str, Path] = {}
 
     def run_name_search() -> None:
@@ -523,7 +525,10 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
 
         def worker() -> None:
             hits = search_by_name(folder, n_var.get(), ext_var.get(), min_mb)
-            root.after(0, lambda: _show_name_hits(hits))
+            try:
+                root.after(0, lambda: _show_name_hits(hits))
+            except (RuntimeError, tk.TclError):
+                pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -534,7 +539,7 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
             name_paths[iid] = p
         status_var.set(f"{len(hits)} archivo(s) encontrado(s).")
 
-    ui_theme.make_button(n_row, "🔍 Filtrar", run_name_search, variant="primary", padx=12, pady=4).pack(side=tk.RIGHT)
+    ui_theme.make_button(n_row, "🔍 Filtrar", run_name_search, variant="primary", padx=10, pady=4, font_size=8).pack(side=tk.RIGHT)
     n_entry.bind("<Return>", lambda _e: run_name_search())
     tree_name.bind("<Double-Button-1>", lambda _e: ui_theme.open_with_desktop(str(name_paths[tree_name.selection()[0]])) if tree_name.selection() else None)
 
@@ -556,26 +561,26 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
     ).pack(side=tk.LEFT)
 
     # ---------------- TAB 3: ARCHIVOS DUPLICADOS ----------------
-    c3, in3 = ui_theme.make_card(tab_dup, padx=12, pady=10)
+    c3, in3 = ui_theme.make_card(tab_dup, padx=12, pady=8)
     c3.pack(fill=tk.BOTH, expand=True)
 
     d_top = tk.Frame(in3, bg=ui_theme.BG_CARD)
-    d_top.pack(fill=tk.X, pady=(0, 8))
-    tk.Label(d_top, text="Detecta archivos idénticos (mismo contenido SHA-256). Siempre se conserva al menos 1 copia.", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT)
+    d_top.pack(fill=tk.X, pady=(0, 6))
+    tk.Label(d_top, text="Detecta archivos idénticos (SHA-256). Siempre se conserva al menos 1 copia.", bg=ui_theme.BG_CARD, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8), wraplength=440, justify=tk.LEFT, anchor="w").pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
 
     dup_summary_var = tk.StringVar(value="Tocá 'Buscar duplicados' para escanear la carpeta elegida.")
-    tk.Label(in3, textvariable=dup_summary_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold"), anchor="w").pack(fill=tk.X, pady=(0, 6))
+    tk.Label(in3, textvariable=dup_summary_var, bg=ui_theme.BG_CARD, fg=ui_theme.FG_TITLE, font=(ui_theme.FONT_UI, 9, "bold"), anchor="w").pack(fill=tk.X, pady=(0, 5))
 
-    tree_dup = ttk.Treeview(in3, columns=("mark", "name", "size", "path"), show="headings", height=11)
+    tree_dup = ttk.Treeview(in3, columns=("mark", "name", "size", "path"), show="headings", height=5)
     tree_dup.heading("mark", text="Acción")
     tree_dup.heading("name", text="Archivo")
     tree_dup.heading("size", text="Tamaño")
     tree_dup.heading("path", text="Ubicación completa")
-    tree_dup.column("mark", width=110, anchor=tk.CENTER)
-    tree_dup.column("name", width=190)
-    tree_dup.column("size", width=85, anchor=tk.E)
-    tree_dup.column("path", width=380)
-    tree_dup.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
+    tree_dup.column("mark", width=100, anchor=tk.CENTER)
+    tree_dup.column("name", width=165)
+    tree_dup.column("size", width=75, anchor=tk.E)
+    tree_dup.column("path", width=260)
+    ui_theme.attach_scrollbars(in3, tree_dup).pack(fill=tk.BOTH, expand=True, pady=(0, 8))
     tree_dup.tag_configure("keep", foreground=ui_theme.FG_OK)
     tree_dup.tag_configure("trash", foreground=ui_theme.FG_ERR)
 
@@ -592,7 +597,10 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
 
         def worker() -> None:
             groups = find_duplicates(folder)
-            root.after(0, lambda: _show_dups(groups))
+            try:
+                root.after(0, lambda: _show_dups(groups))
+            except (RuntimeError, tk.TclError):
+                pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -657,7 +665,7 @@ def launch_gui(initial_folder: str | None = None, initial_query: str = "", initi
     ui_theme.make_button(d_bot, "🗑️ Mover marcados a Papelera", trash_marked_dups, variant="danger", font_size=8).pack(side=tk.RIGHT)
 
     footer = tk.Frame(root, bg=ui_theme.BG_PAGE, padx=14, pady=6)
-    footer.pack(fill=tk.X)
+    footer.pack(fill=tk.X, side=tk.BOTTOM, before=nb)
     tk.Label(footer, textvariable=status_var, bg=ui_theme.BG_PAGE, fg=ui_theme.FG_MUTED, font=(ui_theme.FONT_UI, 8)).pack(side=tk.LEFT)
     ui_theme.make_button(footer, "Cerrar", root.destroy, variant="secondary", padx=12, pady=4, font_size=8).pack(side=tk.RIGHT)
 
