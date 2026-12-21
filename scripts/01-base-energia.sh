@@ -161,7 +161,7 @@ configure_hdd_io_scheduler() {
     if command -v udevadm >/dev/null 2>&1 && [[ -d /run/udev ]]; then
         udevadm control --reload-rules >/dev/null 2>&1 || true
         if [[ "$has_hdd" -eq 1 ]]; then
-            udevadm trigger --subsystem-match=block --action=change >/dev/null 2>&1 || true
+            udevadm trigger --subsystem-match=block --property-match=DEVTYPE=disk --action=change >/dev/null 2>&1 || true
         fi
     fi
     log_ok "Regla udev I/O scheduler 'bfq' instalada para HDDs mecánicos (SSD/NVMe/USB sin cambios)."
@@ -171,7 +171,7 @@ warn_hdd_swap_if_present() {
     if [[ ! -r /proc/swaps ]] || ! command -v lsblk >/dev/null 2>&1; then
         return 0
     fi
-    local dev src_dev pkname rota rm_flag
+    local dev src_dev
     while read -r dev _; do
         [[ "$dev" == /* && "$dev" != /dev/zram* ]] || continue
         src_dev="$dev"
@@ -179,13 +179,7 @@ warn_hdd_swap_if_present() {
             src_dev="$(df -P "$src_dev" 2>/dev/null | awk 'NR==2 {print $1}' || true)"
         fi
         [[ -n "$src_dev" && -b "$src_dev" ]] || continue
-        pkname="$(lsblk -no PKNAME "$src_dev" 2>/dev/null | head -n1 || true)"
-        if [[ -z "$pkname" ]]; then
-            pkname="$(basename "$src_dev")"
-        fi
-        rota="$(cat "/sys/block/${pkname}/queue/rotational" 2>/dev/null || echo "")"
-        rm_flag="$(cat "/sys/block/${pkname}/removable" 2>/dev/null || echo "")"
-        if [[ "$rota" == "1" && "$rm_flag" == "0" ]]; then
+        if lsblk -s -no TYPE,ROTA,RM "$src_dev" 2>/dev/null | awk '$1 == "disk" && $2 == "1" && $3 == "0" {found=1} END {exit !found}'; then
             log_warn "Swap física detectada en HDD (${dev}); zRAM tiene prioridad 100, pero conviene evitar llenar zRAM para no paginar en disco."
         fi
     done < <(tail -n +2 /proc/swaps)

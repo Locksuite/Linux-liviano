@@ -132,6 +132,7 @@ Revivir una **notebook muy vieja y lenta** (procesador débil, ~2 GB de RAM) cre
 - [x] **Sesión 10 — Auditoría completa UI/UX + Mouse + USB/CD/DVD + fusión de auditoría previa (`auditoria-completa-linux-liviano.md`):** `config_mouse.py` + `xorg-mouse.conf`, `thunar.xml`/`thunar-volman.xml`/`udisks2-mount-options.conf` + `udftools`/`xfburn`/`libcdio-paranoia2t64`, detección GPT dinámica en `08-portable-usb.sh`, `99-linux-liviano.js` sin pisar conffile Debian, panel XFCE sin `systemload`/separador expandible y con `showdesktop`, optimizaciones de batería (TLP equilibrado, `cups-browsed` y `plocate-updatedb.timer` desactivados, AC-only drop-ins, `thermald` + VA-API), `earlyoom` reforzado, `crear-app.sh` `--tipo web` con `Terminal=true`, `probar_camara.sh` (`v4l2-ctl`), `attach_scrollbars` en 8 widgets, `estado_sistema.py` asíncrono, `paquetes_offline.py` validado, puertos LAN `8088–8090` y auditoría Xvfb en vivo de las 13 GUIs (**`TOTAL_ISSUES=0`**, **`46/46`** pruebas unitarias OK).
 - [x] **Sesión 11 — Optimizaciones seguras para HDD (0 MB RAM, sin afectar SSD/NVMe/USB):** regla udev `bfq` solo para discos mecánicos no removibles `sd[a-z]`, TLP en batería sin spindown de 60 s (`APM=192`, `SPINDOWN=0`), `commit=30` solo en `ext4` sin pisar `commit=*` existente, `Nice=19` + `IOSchedulingClass=idle` en tareas pesadas AC, advertencia no destructiva si hay swap física en HDD y checks en `verify.sh` / `test_repo_integrity.py` (**`47/47`** OK).
 - [x] **Sesión 12 — Asistente Local Offline v2 (0 MB en reposo, +1 MB RSS en uso):** nuevo `tools/asistente_kb.py` (léxico voseo/enclíticos/typos, 51 recetas curadas, 57 aliases de apps, expansión conceptual y sugerencias `<Tab>`), `asistente_core.py` v2 (NLU puntuado con guardas anti-colisión y desambiguación, contexto de sesión, KB híbrida FTS5+léxica+difusa con filtro de ruido, consulta viva de LockSuite y Calendario Hebreo/Shabat/Velas/Fiestas, calculadora de cuotas/IVA/unidades/fechas, contraseñas `secrets`, temporizador, teclado Español/Hebreo, diagnóstico de red/zRAM/pendrives, búsqueda difusa y `.xlsx`/`.pptx`, resumen por nombre) y `asistente_local.py` mejorado (historial `↑/↓`, `<Tab>`, clic derecho, límite 6 botones y `--json`; **`19.75 MB`** RSS core, **`XVFB_AUDIT_ISSUES=0`**, **`52/52`** OK).
+- [x] **Sesión 13 — Auditoría y refinamientos finales HDD:** `AHCI_RUNTIME_PM_ON_BAT=on` en `config/tlp-notebook.conf`, alcance `--property-match=DEVTYPE=disk` en `udevadm trigger`, detección de swap física sobre HDD vía `lsblk -s -no TYPE,ROTA,RM` (compatible con LVM/LUKS) y validaciones actualizadas en `verify.sh` y `test_repo_integrity.py` (**`52/52`** OK).
 - [x] Mantener sincronizado en GitHub (`Locksuite/Linux-liviano`).
 
 ### Próximos pasos inmediatos (orden de ejecución)
@@ -291,5 +292,15 @@ El repositorio central es **`https://github.com/Locksuite/Linux-liviano`**.
   - Benchmark RAM: core `KB=56`, `Recipes=51`, `Apps=57`, Peak RSS **`19.75 MB`** (vs `18.73 MB` antes: +1 MB en uso, 0 MB en reposo); GUI completa `40.27 MB`.
   - Auditoría Xvfb `1024x600` (ventanas `760x540` y `620x470`, 14 consultas) → **`XVFB_AUDIT_ISSUES=0`** (tras ajustar `padx=8` y etiquetas de botones de diagnóstico).
 - **Pendiente siguiente:** Probar el Asistente Local v2 y resto del sistema en VM/pendrive/notebook Debian 13 real.
+
+### Sesión 13 — 2026-12-21 (Auditoría y refinamientos finales HDD)
+- **Resumen:** Revisión línea por línea del commit `aa95c0e` y aplicación de 3 refinamientos seguros para HDD:
+  - **`config/tlp-notebook.conf`:** `AHCI_RUNTIME_PM_ON_BAT=on` (evita que *runtime PM* suspenda HDDs SATA 2.5" tras 15 s en batería aunque `DISK_SPINDOWN_TIMEOUT_ON_BAT="0 0"`) y comentario actualizado.
+  - **`scripts/01-base-energia.sh`:** `udevadm trigger` acotado con `--property-match=DEVTYPE=disk`; `warn_hdd_swap_if_present()` ahora usa `lsblk -s -no TYPE,ROTA,RM` para detectar swap física sobre HDD también a través de LVM/LUKS (`dm-*`).
+  - **`tests/verify.sh` y `tests/test_repo_integrity.py`:** verificación no bloqueante de `AHCI_RUNTIME_PM_ON_BAT=on`, chequeo de swap con `lsblk -s -no TYPE,ROTA,RM` e invariantes actualizadas.
+- **Verificación:**
+  - `python3 -m unittest discover -s tests -v` → **`52/52 OK`** (incluye `bash -n`, compilación Python y LF).
+  - `bash -n scripts/01-base-energia.sh tests/verify.sh` y `udevadm verify config/udev-io-scheduler.rules` → **OK** (`Success: 1, Fail: 0`).
+- **Pendiente siguiente:** Probar en VM/pendrive/notebook Debian 13 real (verificar `bfq` en `/sys/block/sdX/queue/scheduler` y resultados de `tests/verify.sh`).
 
 

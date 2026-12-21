@@ -389,15 +389,22 @@ class TestRepoIntegrity(unittest.TestCase):
         tlp_txt = (REPO_ROOT / "config/tlp-notebook.conf").read_text(encoding="utf-8")
         self.assertIn('DISK_APM_LEVEL_ON_BAT="192 192"', tlp_txt)
         self.assertIn('DISK_SPINDOWN_TIMEOUT_ON_BAT="0 0"', tlp_txt)
+        self.assertIn("AHCI_RUNTIME_PM_ON_BAT=on", tlp_txt)
 
         phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
         self.assertIn("60-linux-liviano-ioscheduler.rules", phase01)
         self.assertIn("configure_hdd_io_scheduler", phase01)
+        self.assertIn("--property-match=DEVTYPE=disk", phase01)
         self.assertIn("warn_hdd_swap_if_present", phase01)
+        self.assertIn("lsblk -s -no TYPE,ROTA,RM", phase01)
         self.assertIn('opts.append("commit=30")', phase01)
         self.assertIn('if parts[2] == "ext4"', phase01)
         self.assertIn("Nice=19", phase01)
         self.assertIn("IOSchedulingClass=idle", phase01)
+
+        verify_txt = (REPO_ROOT / "tests/verify.sh").read_text(encoding="utf-8")
+        self.assertIn("AHCI_RUNTIME_PM_ON_BAT=on", verify_txt)
+        self.assertIn("lsblk -s -no TYPE,ROTA,RM", verify_txt)
 
 
 if __name__ == "__main__":

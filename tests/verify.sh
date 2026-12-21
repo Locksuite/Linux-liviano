@@ -108,10 +108,12 @@ if command -v lsblk >/dev/null 2>&1; then
     done < <(lsblk -dno NAME,ROTA,RM,TYPE 2>/dev/null || true)
 fi
 
-if [[ -f /etc/tlp.d/10-notebook-liviana.conf ]] && grep -q '^DISK_SPINDOWN_TIMEOUT_ON_BAT="0 0"$' /etc/tlp.d/10-notebook-liviana.conf; then
-    pass "TLP evita spindown agresivo en batería (DISK_SPINDOWN_TIMEOUT_ON_BAT=\"0 0\")"
+if [[ -f /etc/tlp.d/10-notebook-liviana.conf ]] \
+    && grep -q '^DISK_SPINDOWN_TIMEOUT_ON_BAT="0 0"$' /etc/tlp.d/10-notebook-liviana.conf \
+    && grep -q '^AHCI_RUNTIME_PM_ON_BAT=on$' /etc/tlp.d/10-notebook-liviana.conf; then
+    pass "TLP evita spindown/runtime PM agresivo en batería (SPINDOWN=\"0 0\", AHCI_RUNTIME_PM_ON_BAT=on)"
 else
-    warn "TLP podría apagar HDD en batería (revisar DISK_SPINDOWN_TIMEOUT_ON_BAT)"
+    warn "TLP podría apagar HDD en batería (revisar DISK_SPINDOWN_TIMEOUT_ON_BAT y AHCI_RUNTIME_PM_ON_BAT)"
 fi
 
 if [[ -f /etc/systemd/system/apt-daily.service.d/10-ac-only.conf ]] && grep -q '^IOSchedulingClass=idle$' /etc/systemd/system/apt-daily.service.d/10-ac-only.conf; then
@@ -128,9 +130,7 @@ if [[ -r /proc/swaps ]] && command -v lsblk >/dev/null 2>&1; then
             sw_src="$(df -P "$sw_src" 2>/dev/null | awk 'NR==2 {print $1}' || true)"
         fi
         [[ -n "$sw_src" && -b "$sw_src" ]] || continue
-        sw_pk="$(lsblk -no PKNAME "$sw_src" 2>/dev/null | head -n1 || true)"
-        [[ -n "$sw_pk" ]] || sw_pk="$(basename "$sw_src")"
-        if [[ "$(cat "/sys/block/${sw_pk}/queue/rotational" 2>/dev/null || echo "")" == "1" && "$(cat "/sys/block/${sw_pk}/removable" 2>/dev/null || echo "")" == "0" ]]; then
+        if lsblk -s -no TYPE,ROTA,RM "$sw_src" 2>/dev/null | awk '$1 == "disk" && $2 == "1" && $3 == "0" {found=1} END {exit !found}'; then
             warn "Swap física activa en HDD (${sw_dev}); zRAM tiene prioridad 100, pero vigilá presión de RAM"
         fi
     done < <(tail -n +2 /proc/swaps)
