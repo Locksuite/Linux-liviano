@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Configurar Mouse y Touchpad
+Comment=Ajustar rapidez, sensibilidad, precisión, rueda y doble clic fácilmente
+Exec=/usr/local/bin/config-mouse
+Icon=input-mouse
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+StartupNotify=false
+Keywords=mouse;raton;touchpad;sensibilidad;velocidad;rapidez;puntero;cursor;doble clic;

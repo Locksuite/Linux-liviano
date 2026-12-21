@@ -76,8 +76,9 @@ autologin-session=xfce
 EOF
     chmod 0644 /etc/lightdm/lightdm.conf.d/50-autologin.conf
 
-    # Touchpad y distribución de teclado en Xorg
+    # Touchpad, mouse y distribución de teclado en Xorg
     install_file "${REPO_ROOT}/config/xorg-touchpad.conf" /etc/X11/xorg.conf.d/30-touchpad.conf 0644
+    install_file "${REPO_ROOT}/config/xorg-mouse.conf" /etc/X11/xorg.conf.d/31-mouse.conf 0644
     mkdir -p /etc/X11/xorg.conf.d
     cat > /etc/X11/xorg.conf.d/00-keyboard.conf <<EOF
 Section "InputClass"
@@ -97,6 +98,8 @@ EOF
     install_file "${REPO_ROOT}/tools/selector-simbolos.desktop" /usr/share/applications/selector-simbolos.desktop 0644
     install_file "${REPO_ROOT}/tools/toggle_touchpad.sh" /usr/local/bin/toggle-touchpad 0755
     install_file "${REPO_ROOT}/tools/toggle-touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
+    install_file "${REPO_ROOT}/tools/config_mouse.py" /usr/local/bin/config-mouse 0755
+    install_file "${REPO_ROOT}/tools/config-mouse.desktop" /usr/share/applications/config-mouse.desktop 0644
     install_file "${REPO_ROOT}/tools/asistente_core.py" /usr/local/lib/linux-liviano/asistente_core.py 0644
     install_file "${REPO_ROOT}/tools/asistente_local.py" /usr/local/bin/asistente-local 0755
     install_file "${REPO_ROOT}/tools/asistente-local.svg" /usr/share/icons/hicolor/scalable/apps/asistente-local.svg 0644
@@ -164,6 +167,19 @@ EOF
 Hidden=true
 EOF
         chmod 0644 "${base_target}/autostart/hplip-systray.desktop"
+
+        cat > "${base_target}/autostart/mouse-config-apply.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Aplicar ajustes de Mouse y Touchpad
+Comment=Aplica sensibilidad y velocidad guardadas al iniciar sesión (0 MB residente)
+Exec=/usr/local/bin/config-mouse --apply
+Terminal=false
+OnlyShowIn=XFCE;
+StartupNotify=false
+EOF
+        chmod 0644 "${base_target}/autostart/mouse-config-apply.desktop"
     done
 
     # Redshift 100% offline con coordenadas manuales (usuario actual y /etc/skel)

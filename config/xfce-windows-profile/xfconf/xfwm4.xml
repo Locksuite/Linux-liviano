@@ -21,5 +21,13 @@
     <property name="workspace_count" type="int" value="1"/>
     <property name="wrap_workspaces" type="bool" value="false"/>
     <property name="wrap_windows" type="bool" value="false"/>
+    <property name="scroll_workspaces" type="bool" value="false"/>
+    <property name="mousewheel_rollup" type="bool" value="false"/>
+    <property name="double_click_action" type="string" value="maximize"/>
+    <property name="raise_on_click" type="bool" value="true"/>
+    <property name="activate_action" type="string" value="bring"/>
+    <property name="prevent_focus_stealing" type="bool" value="true"/>
+    <property name="easy_click" type="string" value="Alt"/>
+    <property name="title_font" type="string" value="Sans Bold 9"/>
   </property>
 </channel>

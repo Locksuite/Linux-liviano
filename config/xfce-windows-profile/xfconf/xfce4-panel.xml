@@ -18,13 +18,12 @@
         <value type="int" value="4"/>
         <value type="int" value="5"/>
         <value type="int" value="6"/>
-        <value type="int" value="7"/>
-        <value type="int" value="8"/>
         <value type="int" value="9"/>
         <value type="int" value="10"/>
         <value type="int" value="11"/>
         <value type="int" value="12"/>
         <value type="int" value="13"/>
+        <value type="int" value="14"/>
       </property>
     </property>
   </property>
@@ -53,33 +52,9 @@
     <property name="plugin-6" type="string" value="tasklist">
       <property name="show-labels" type="bool" value="true"/>
       <property name="flat-buttons" type="bool" value="true"/>
-      <property name="grouping" type="uint" value="0"/>
+      <property name="grouping" type="uint" value="1"/>
       <property name="show-handle" type="bool" value="false"/>
       <property name="middle-click" type="uint" value="1"/>
-    </property>
-    <property name="plugin-7" type="string" value="separator">
-      <property name="expand" type="bool" value="true"/>
-      <property name="style" type="uint" value="0"/>
-    </property>
-    <property name="plugin-8" type="string" value="systemload">
-      <property name="timeout" type="uint" value="3000"/>
-      <property name="cpu" type="empty">
-        <property name="enabled" type="bool" value="true"/>
-        <property name="label" type="string" value="CPU"/>
-      </property>
-      <property name="memory" type="empty">
-        <property name="enabled" type="bool" value="true"/>
-        <property name="label" type="string" value="RAM"/>
-      </property>
-      <property name="swap" type="empty">
-        <property name="enabled" type="bool" value="false"/>
-      </property>
-      <property name="uptime" type="empty">
-        <property name="enabled" type="bool" value="false"/>
-      </property>
-      <property name="network" type="empty">
-        <property name="enabled" type="bool" value="false"/>
-      </property>
     </property>
     <property name="plugin-9" type="string" value="xfce4-clipman-plugin"/>
     <property name="plugin-10" type="string" value="systray">
@@ -99,5 +74,6 @@
       <property name="digital-date-format" type="string" value="%d/%m/%Y"/>
       <property name="tooltip-format" type="string" value="%A %d de %B de %Y"/>
     </property>
+    <property name="plugin-14" type="string" value="showdesktop"/>
   </property>
 </channel>
