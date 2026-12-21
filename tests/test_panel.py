@@ -801,6 +801,85 @@ class TestAsistenteLocal(unittest.TestCase):
         app.root.after(250, app.close)
         app.run()
 
+    def test_config_mouse_helpers_and_assistant_intent(self) -> None:
+        import config_mouse
+
+        xinput_sample = "\n".join(
+            [
+                "⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]",
+                "⎜   ↳ Virtual core XTEST pointer          \tid=4\t[slave  pointer  (2)]",
+                "⎜   ↳ Logitech USB Optical Mouse          \tid=9\t[slave  pointer  (2)]",
+                "⎜   ↳ ELAN0501:00 Touchpad                \tid=12\t[slave  pointer  (2)]",
+                "⎜   ↳ Power Button                        \tid=6\t[slave  pointer  (2)]",
+            ]
+        )
+        devs = config_mouse.parse_xinput_pointers(xinput_sample)
+        self.assertEqual([d["id"] for d in devs], [9, 12])
+        self.assertFalse(devs[0]["is_touchpad"])
+        self.assertTrue(devs[1]["is_touchpad"])
+
+        props_sample = (
+            "Device 'Logitech USB Optical Mouse':\n"
+            "\tlibinput Accel Speed (291): 0.150000\n"
+            "\tlibinput Accel Profile Enabled (294): 0, 1, 0\n"
+        )
+        props = config_mouse.parse_available_props(props_sample)
+        self.assertIn("libinput Accel Speed", props)
+        self.assertEqual(config_mouse.parse_prop_values_count(props_sample, "libinput Accel Profile Enabled"), 3)
+
+        bad = config_mouse.MouseSettings(speed=5.0, profile="bogus", scroll_distance=99, double_click_ms=10, cursor_size=99).clamp()
+        self.assertEqual(bad.speed, 1.0)
+        self.assertEqual(bad.profile, "flat")
+        self.assertEqual(bad.scroll_distance, 50)
+        self.assertEqual(bad.double_click_ms, 250)
+        self.assertEqual(bad.cursor_size, 24)
+        self.assertEqual(config_mouse.speed_label(0.0), "Normal (0%)")
+        self.assertEqual(config_mouse.speed_label(0.25), "Más rápido (+25%)")
+        self.assertEqual(config_mouse.speed_label(-0.2), "Más lento (-20%)")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_p = Path(tmp) / "mouse.json"
+            auto_p = Path(tmp) / "mouse-config-apply.desktop"
+            saved = config_mouse.MouseSettings(speed=0.55, profile="adaptive", double_click_ms=350, cursor_size=32)
+            config_mouse.save_settings(saved, cfg_p)
+            loaded = config_mouse.load_settings(cfg_p)
+            self.assertEqual((loaded.speed, loaded.profile, loaded.double_click_ms, loaded.cursor_size), (0.55, "adaptive", 350, 32))
+            config_mouse.ensure_autostart_entry(auto_p)
+            auto_txt = auto_p.read_text(encoding="utf-8")
+            self.assertIn("config-mouse --apply", auto_txt)
+            self.assertIn("StartupNotify=false", auto_txt)
+
+        a = asistente_core.LocalAssistant()
+        r_mouse = a.handle("mejorar sensibilidad del mouse")
+        self.assertEqual(r_mouse.intent, "mouse_config")
+        self.assertTrue(any("config-mouse" in str(act.payload) for act in r_mouse.actions))
+
+    def test_attach_scrollbars_helper(self) -> None:
+        import tkinter as tk
+        from tkinter import ttk
+        import ui_theme
+
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Sin entorno gráfico disponible para Tk.")
+        try:
+            root.withdraw()
+            txt = tk.Text(root, width=20, height=4, wrap=tk.NONE)
+            frame_txt = ui_theme.attach_scrollbars(root, txt, horizontal=True)
+            frame_txt.pack(fill=tk.BOTH, expand=True)
+            self.assertTrue(txt.cget("yscrollcommand"))
+            self.assertTrue(txt.cget("xscrollcommand"))
+
+            tree = ttk.Treeview(root, columns=("a",), show="headings")
+            frame_tree = ui_theme.attach_scrollbars(root, tree)
+            frame_tree.pack(fill=tk.BOTH, expand=True)
+            self.assertTrue(tree.cget("yscrollcommand"))
+            self.assertEqual(len(frame_txt.winfo_children()), 2)  # vsb + hsb
+            self.assertEqual(len(frame_tree.winfo_children()), 1)  # vsb
+        finally:
+            root.destroy()
+
     def test_all_zero_cpu_guis_render_cleanly(self) -> None:
         import tkinter as tk
 
@@ -815,7 +894,7 @@ import gc, sys, tkinter as tk
 sys.path.insert(0, sys.argv[1])
 import estado_sistema, compartir_wifi, selector_simbolos, sha256_check
 import buscador_contenido, herramientas_archivos, calendario_hebreo
-import rescate_discos, paquetes_offline, centro_utilidades, asistente_local
+import rescate_discos, paquetes_offline, centro_utilidades, asistente_local, config_mouse
 
 orig_mainloop = tk.Tk.mainloop
 def _auto_close(win, n=0):
@@ -835,6 +914,7 @@ for name, fn in [
     ('rescate_discos', rescate_discos.launch_gui),
     ('paquetes_offline', paquetes_offline.launch_gui),
     ('centro_utilidades', centro_utilidades.launch_gui),
+    ('config_mouse', config_mouse.launch_gui),
     ('asistente_local', lambda: asistente_local.AssistantWindow(initial_query='ver atajos').run()),
 ]:
     rc = fn()

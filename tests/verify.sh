@@ -272,9 +272,9 @@ else
 fi
 
 for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check \
-    selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad probar-camara linux-liviano-maint asistente-local \
+    selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad config-mouse probar-camara linux-liviano-maint asistente-local \
     centro-utilidades buscador-contenido herramientas-archivos calendario-hebreo rescate-discos paquetes-offline \
-    tesseract qrencode zbarimg ffmpeg pdfunite gs ncdu smartctl \
+    tesseract qrencode zbarimg ffmpeg pdfunite gs ncdu smartctl eject fsck.vfat \
     rg fdfind pdfgrep fzf fdupes dos2unix pandoc exiftool qpdf rsync htop inxi testdisk photorec; do
     if command -v "$bin" >/dev/null 2>&1; then
         pass "Ejecutable presente: $bin"
@@ -282,6 +282,60 @@ for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-
         fail "Ejecutable faltante: $bin"
     fi
 done
+
+if id -nG "$TARGET_USER" | tr ' ' '\n' | grep -qx 'plugdev'; then
+    pass "Usuario '$TARGET_USER' en grupo plugdev (USB/pendrives)"
+else
+    fail "Usuario '$TARGET_USER' fuera del grupo plugdev"
+fi
+
+if id -nG "$TARGET_USER" | tr ' ' '\n' | grep -qx 'cdrom'; then
+    pass "Usuario '$TARGET_USER' en grupo cdrom (CD/DVD)"
+else
+    warn "Usuario '$TARGET_USER' fuera del grupo cdrom"
+fi
+
+if [[ -x /usr/libexec/udisks2/udisksd ]] || systemctl list-unit-files udisks2.service >/dev/null 2>&1; then
+    pass "udisks2 disponible para montaje automático USB/CD/DVD"
+else
+    fail "udisks2 no disponible"
+fi
+
+if [[ -f /etc/udisks2/mount_options.conf ]] && grep -q 'windows_names' /etc/udisks2/mount_options.conf; then
+    pass "udisks2 configurado con opciones NTFS seguras (windows_names)"
+else
+    warn "Falta /etc/udisks2/mount_options.conf (opciones NTFS para pendrives)"
+fi
+
+if systemctl is-active --quiet cups-browsed 2>/dev/null; then
+    warn "cups-browsed está activo (consume RAM y wakeups mDNS innecesarios)"
+else
+    pass "cups-browsed desactivado (ahorro de RAM y batería)"
+fi
+
+if systemctl is-enabled --quiet plocate-updatedb.timer 2>/dev/null; then
+    warn "plocate-updatedb.timer habilitado (puede despertar HDDs 5400 rpm diariamente)"
+else
+    pass "plocate-updatedb.timer desactivado (evita thrashing de disco)"
+fi
+
+if [[ -f /etc/X11/xorg.conf.d/31-mouse.conf ]]; then
+    pass "Configuración libinput de mouse presente (31-mouse.conf)"
+else
+    fail "Falta /etc/X11/xorg.conf.d/31-mouse.conf"
+fi
+
+if grep -qs 'smart_size\.enabled", false' /etc/firefox/defaults/pref/*.js /usr/lib/firefox-esr/defaults/pref/*.js 2>/dev/null; then
+    pass "Firefox ESR desactiva smart_size para respetar tope de caché de 64 MB"
+else
+    warn "No se detectó browser.cache.disk.smart_size.enabled=false en preferencias de Firefox"
+fi
+
+if command -v mkudffs >/dev/null 2>&1 || command -v udffsck >/dev/null 2>&1; then
+    pass "udftools disponible para CD/DVD UDF"
+else
+    warn "udftools no detectado (necesario para DVD UDF)"
+fi
 
 for opt_bin in pdfarranger baobab keepassxc simple-scan arandr xzoom \
     meld gnumeric sqlitebrowser ghex xournalpp qalculate-gtk zim ocrmypdf mat2 \
@@ -298,6 +352,26 @@ if [[ -f "${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop" ]]; then
     pass "Agente Polkit gráfico (lxpolkit) configurado en autostart XFCE"
 else
     fail "Falta ${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop (pkexec GUI puede no pedir clave)"
+fi
+
+if [[ -f "${USER_HOME_DIR}/.config/autostart/mouse-config-apply.desktop" ]]; then
+    pass "Autostart oneshot de mouse configurado"
+else
+    warn "Falta ${USER_HOME_DIR}/.config/autostart/mouse-config-apply.desktop"
+fi
+
+for xf_file in thunar.xml thunar-volman.xml xfwm4.xml xsettings.xml; do
+    if [[ -f "${USER_HOME_DIR}/.config/xfce4/xfconf/xfce-perchannel-xml/${xf_file}" ]]; then
+        pass "Perfil XFCE presente: ${xf_file}"
+    else
+        warn "Falta ${xf_file} en perfil XFCE de ${TARGET_USER}"
+    fi
+done
+
+if grep -qs 'mousewheel_rollup.*false' "${USER_HOME_DIR}/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"; then
+    pass "xfwm4 desactiva mousewheel_rollup (ergonomía Windows)"
+else
+    warn "xfwm4 no tiene mousewheel_rollup=false"
 fi
 
 if command -v xdg-user-dirs-update >/dev/null 2>&1; then

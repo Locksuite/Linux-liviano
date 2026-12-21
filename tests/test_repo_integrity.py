@@ -66,6 +66,10 @@ class TestRepoIntegrity(unittest.TestCase):
             "ARCHIVO_MAESTRO.md",
             "docs/MANUAL_USUARIO.md",
             "config/xfce-windows-profile/xfconf/xfce4-desktop.xml",
+            "config/xfce-windows-profile/xfconf/thunar.xml",
+            "config/xfce-windows-profile/xfconf/thunar-volman.xml",
+            "config/xorg-mouse.conf",
+            "config/udisks2-mount-options.conf",
             "panel-whitelist/whitelist_presets.py",
             "panel-whitelist/whitelist_core.py",
             "panel-whitelist/whitelist_manager.py",
@@ -75,6 +79,8 @@ class TestRepoIntegrity(unittest.TestCase):
             "config/qalculate-offline.cfg",
             "config/polkit-linux-liviano-maint.policy",
             "tools/ui_theme.py",
+            "tools/config_mouse.py",
+            "tools/config-mouse.desktop",
             "tools/estado_sistema.py",
             "tools/estado-sistema.desktop",
             "tools/sha256_check.py",
@@ -216,7 +222,7 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertEqual(nft_text.count("policy drop;"), 3)
         self.assertIn('iif "lo" accept', nft_text)
         self.assertIn('oif "lo" accept', nft_text)
-        for port in ("22", "5353", "8088", "53317", "51812", "61812"):
+        for port in ("22", "5353", "8088-8090", "53317", "51812", "61812"):
             self.assertIn(port, nft_text)
 
     def test_polkit_policy_invariants(self) -> None:
@@ -230,11 +236,18 @@ class TestRepoIntegrity(unittest.TestCase):
 
     def test_lowcpu_configs_invariants(self) -> None:
         panel_text = (REPO_ROOT / "config/xfce-windows-profile/xfconf/xfce4-panel.xml").read_text(encoding="utf-8")
-        self.assertIn('name="timeout" type="uint" value="3000"', panel_text)
+        self.assertNotIn('value="systemload"', panel_text)
+        self.assertNotIn('name="expand" type="bool" value="true"', panel_text)
+        self.assertIn('value="showdesktop"', panel_text)
 
         ff_js = (REPO_ROOT / "config/firefox-lowram.js").read_text(encoding="utf-8")
         self.assertIn('pref("general.smoothScroll", false);', ff_js)
         self.assertIn('pref("media.autoplay.default", 5);', ff_js)
+        self.assertIn('pref("extensions.pocket.enabled", false);', ff_js)
+
+        earlyoom_txt = (REPO_ROOT / "config/earlyoom.default").read_text(encoding="utf-8")
+        for protected in ("dbus-daemon", "xfce4-session", "xfdesktop", "Thunar"):
+            self.assertIn(protected, earlyoom_txt)
 
         tumbler_rc = (REPO_ROOT / "config/tumbler.rc").read_text(encoding="utf-8")
         self.assertIn("[FFmpegThumbnailer]\nDisabled=true", tumbler_rc)
@@ -304,6 +317,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/calendario-hebreo.desktop",
             "tools/centro-utilidades.desktop",
             "tools/compartir-wifi.desktop",
+            "tools/config-mouse.desktop",
             "tools/estado-sistema.desktop",
             "tools/herramientas-archivos.desktop",
             "tools/paquetes-offline.desktop",
@@ -318,6 +332,45 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertNotIn("enable_service_now lightdm.service", phase02)
         self.assertIn("systemctl enable lightdm.service", phase02)
         self.assertIn("lxpolkit.desktop", phase02)
+        self.assertIn("31-mouse.conf", phase02)
+        self.assertIn("config-mouse", phase02)
+
+        phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
+        self.assertIn("ConditionACPower=true", phase01)
+        self.assertIn("thermald", phase01)
+        self.assertIn("mesa-va-drivers", phase01)
+
+        phase03 = (REPO_ROOT / "scripts/03-apps-productividad.sh").read_text(encoding="utf-8")
+        self.assertIn("dosfstools", phase03)
+        self.assertIn("eject", phase03)
+        self.assertIn("udftools", phase03)
+        self.assertIn("xfburn", phase03)
+        self.assertIn("udisks2-mount-options.conf", phase03)
+        self.assertIn("/usr/lib/firefox-esr/defaults/pref/99-linux-liviano.js", phase03)
+        self.assertNotIn("/etc/firefox-esr/firefox-esr.js", phase03)
+        self.assertIn("disable --now plocate-updatedb.timer", phase03)
+        self.assertNotIn("enable_service_now plocate-updatedb.timer", phase03)
+
+        phase04 = (REPO_ROOT / "scripts/04-hardware-conectividad.sh").read_text(encoding="utf-8")
+        self.assertIn("cdrom", phase04)
+        self.assertIn("disable --now saned.socket saned.service cups-browsed.service", phase04)
+        self.assertNotIn("cups cups-browsed", phase04)
+
+        phase08 = (REPO_ROOT / "scripts/08-portable-usb.sh").read_text(encoding="utf-8")
+        self.assertNotIn("sgdisk -t 1:EF02", phase08)
+        self.assertNotIn("sgdisk -t 2:EF00", phase08)
+        self.assertIn("sgdisk -t \"${bios_part}:EF02\"", phase08)
+        self.assertIn("sgdisk -t \"${esp_part}:EF00\"", phase08)
+
+        crear_app = (REPO_ROOT / "templates/mis-apps/crear-app.sh").read_text(encoding="utf-8")
+        self.assertIn('TERMINAL_MODE="true"', crear_app)
+        self.assertIn("Terminal=${TERMINAL_MODE}", crear_app)
+
+        xfwm4_txt = (REPO_ROOT / "config/xfce-windows-profile/xfconf/xfwm4.xml").read_text(encoding="utf-8")
+        self.assertIn('name="mousewheel_rollup" type="bool" value="false"', xfwm4_txt)
+
+        ff_js_txt = (REPO_ROOT / "config/firefox-lowram.js").read_text(encoding="utf-8")
+        self.assertIn('pref("browser.cache.disk.smart_size.enabled", false);', ff_js_txt)
 
         phase06 = (REPO_ROOT / "scripts/06-seguridad-whitelist.sh").read_text(encoding="utf-8")
         self.assertNotIn("install_file \"${REPO_ROOT}/config/squid-logrotate.conf\" /etc/logrotate.d/squid-whitelist", phase06)

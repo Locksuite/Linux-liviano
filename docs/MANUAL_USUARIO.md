@@ -12,6 +12,7 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 | `Win + U` | Abre el **Centro de Utilidades** (todas las herramientas ordenadas por categoría) |
 | `Win + A` | Abre el **Asistente Local Offline** (`0 MB` en reposo) |
 | `Win + E` | Abre el explorador de archivos (**Thunar**) |
+| `Win + I` | Abre la **Configuración del sistema** |
 | `Win + F` | Buscador instantáneo por nombre (**FSearch**) |
 | `Win + S` | **Buscador Avanzado** (texto dentro de PDFs/Word y archivos duplicados) |
 | `Win + V` | Abre el historial del portapapeles (**Clipman**) |
@@ -35,10 +36,10 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 1. Abrí **Inicio → LockSuite — Gestor de Lista Blanca**.
 2. Ingresá la **contraseña secreta de administrador (`root`)**.
-3. **Servicios preconfigurados en 1 clic:** en la sección **📋 Lista Blanca** tenés 25 tarjetas listas (Gmail, Google Drive, Docs, Photos, Meet, Traductor, Zoom, Sefaria, HebrewBooks, AlHaTorah, Kol Halashon, Otzar, Hebcal, MyZmanim, Prog, Mitmachim, Kore, JDN, Mercado Pago, ARCA, Mi Argentina, etc.). Tocá **Permitir ...** (y luego **Abrir ↗** para entrar directo sin pasar por portadas bloqueadas) o **Bloquear ...** según necesites. El buscador de Google y Gemini siguen bloqueados igual por el **Bloqueo fijo**.
-4. **Agregar un dominio manual:** tocá **+ Agregar Dominio**, escribí la URL o patrón (`ejemplo.com`, `*.ejemplo.com`, `=www.ejemplo.com`) y elegí el paquete de destino (ej. `Personalizados`).
+3. **Servicios preconfigurados en 1 clic:** en la sección **📋 Lista Blanca** tenés 25 tarjetas listas (Gmail, Google Drive, Docs, Photos, Meet, Traductor, Zoom, Sefaria, HebrewBooks, AlHaTorah, Kol Halashon, Otzar, Hebcal, MyZmanim, Prog, Mitmachim, Kore, JDN, Mercado Pago, ARCA, Mi Argentina, etc.). Tocá **Permitir** (y luego **Abrir ↗** para entrar directo sin pasar por portadas bloqueadas) o **Bloquear** según necesites. El buscador de Google y Gemini siguen bloqueados igual por el **Bloqueo fijo**.
+4. **Agregar un dominio manual:** tocá **+ Dominio**, escribí la URL o patrón (`ejemplo.com`, `*.ejemplo.com`, `=www.ejemplo.com`) y elegí el paquete de destino (ej. `Personalizados`).
 5. **Si un sitio aprobado carga roto (sin imágenes o estilos):**
-   - Abrí **🔍 Bloqueados Recientes**, elegí la ventana **Últimos 30 seg** y tocá **Actualizar registro**.
+   - Abrí **🔍 Bloqueados**, elegí la ventana **Últimos 30 seg** y tocá **Actualizar**.
    - Verás los dominios bloqueados con una nota explicativa si son publicidad, buscador o CDN necesarios; tocá **✓ Permitir** o **Exacto**.
 6. En **⚙️ Configuración** podés probar si una URL está permitida o bloqueada, exportar/importar respaldos `.json` o `.txt`, restaurar paquetes de fábrica y ver el registro de cambios.
 
@@ -48,13 +49,14 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 - **Quick Share (Android ↔ Notebook):** abrí **Open QuickShare** desde el menú Inicio (no corre en segundo plano para ahorrar RAM). También podés hacer clic derecho sobre cualquier archivo en Thunar → **Enviar por Quick Share**.
 - **LocalSend (Android / iPhone / Windows ↔ Notebook):** abrí **LocalSend** desde el menú Inicio en ambos dispositivos conectados al mismo Wi-Fi.
-- **Compartir por Wi-Fi y Centro QR (sin instalar apps en el celular):** hacé clic derecho sobre cualquier carpeta o archivo → **Compartir por Wi-Fi (QR)** (o abrí **Inicio → Compartir por Wi-Fi y QR**). Además de compartir por navegador local, permite generar QRs (incluso de red Wi-Fi) y **leer códigos QR** desde la pantalla, una foto o la cámara (`zbar`).
+- **Compartir por Wi-Fi y Centro QR (sin instalar apps en el celular):** hacé clic derecho sobre cualquier carpeta o archivo → **Compartir por Wi-Fi (QR)** (o abrí **Inicio → Compartir por Wi-Fi y QR**). Usa los puertos locales `8088–8090` (solo LAN, bloqueados desde internet). Además de compartir por navegador local, permite generar QRs (incluso de red Wi-Fi) y **leer códigos QR** desde la pantalla, una foto o la cámara (`zbar`).
 - **Desde otra PC por SSH/SFTP:** abrí **Inicio → Estado del Sistema**, copiá el comando `sftp usuario@IP` y conectate con WinSCP, FileZilla o terminal en la misma red Wi-Fi.
 
 ---
 
 ## 4. Herramientas Extras de 0 MB en Reposo
 
+- **Configurar Mouse y Touchpad (Inicio → Configurar Mouse y Touchpad):** 5 perfiles rápidos (**Windows Clásico**, **Más Rápido**, **Extra Rápido**, **Precisión / Suave**, **Normal**), deslizador de velocidad `libinput`, perfil plano sin aceleración, desplazamiento de rueda, velocidad de doble clic con caja de prueba, tamaño de cursor, clic al tocar en touchpad y botón para desactivarlo. Guarda la preferencia en `~/.config/linux-liviano/mouse.json` y se aplica sola al iniciar sesión sin consumir RAM en reposo.
 - **Centro de Utilidades (`Win + U` o Inicio → Centro de Utilidades):** panel unificado estilo Windows con buscador y categorías para abrir cualquier herramienta sin recordar nombres técnicos.
 - **Estado del Sistema:** muestra RAM real, zRAM, disco libre con barras visuales, temperatura de CPU, batería, IP LAN y servicios. Incluye **Salud SMART**, **Discos (`gnome-disks`)**, **Info Hardware (`hardinfo2`)**, **Analizar Disco (`baobab`/`ncdu`)** y **Liberar Espacio**.
 - **Asistente Local Offline (`Win + A` o Inicio → Asistente Local):** busca archivos (incluidos `.docx`/`.odt`/`.epub` y PDF), detecta pesados/duplicados, ordena carpetas con **Deshacer**, cambia modo oscuro/claro o letra grande, diagnostica rendimiento, calcula, guarda notas y resume TXT/PDF.
@@ -63,12 +65,17 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
   - *Herramientas PDF:* anotar/firmar (**Xournal++**), reordenar/rotar (**PDF Arranger**), unir, comprimir, hacer PDF buscable (**OCRmyPDF**) y proteger/quitar clave (**qpdf**).
   - *Convertir y Limpiar:* convertir entre Word/ODT/EPUB/HTML/Markdown (**Pandoc**), comparar 2 archivos/carpetas (**Meld**), reducir/optimizar fotos (**PIL**, `jpegoptim`, `optipng`), limpiar metadatos privados (**MAT2**), ver EXIF (**ExifTool**), pasar textos Windows-1255/1252 a UTF-8 y verificar **SHA-256** con comparación visual.
 - **Productividad y Offline diario:** **Calendario Hebreo y Zmanim** (fecha, Parashá, festividades y horarios solares 100% offline), **Zim** (cuaderno de notas estilo OneNote), **Qalculate!** (calculadora científica y unidades offline), **Gnumeric** (planilla CSV/XLS rápida), **KeePassXC** (contraseñas y códigos 2FA/TOTP offline), **SimpleScreenRecorder** (grabar pantalla), **Escáner (`simple-scan`)**, impresora PDF (`CUPS-PDF`), **SQLite Browser**, **GHex** y **ARandR**.
-- **Programas propios en `~/mis-apps/`:** usá `~/mis-apps/crear-app.sh <nombre>` para crear apps livianas en Python Tkinter o web local (`127.0.0.1`) sin permisos `root`.
+- **Programas propios en `~/mis-apps/`:** usá `~/mis-apps/crear-app.sh <nombre>` para crear apps livianas en Python Tkinter o web local (`127.0.0.1`) sin permisos `root`. *(Las apps `--tipo web` se abren con terminal para que el servidor local se detenga al cerrarla.)*
 
 ---
 
-## 5. Respaldos, Discos y Paquetes Sin Internet
+## 5. Pendrives USB, Discos CD/DVD, Respaldos y Paquetes Sin Internet
 
+- **Pendrives USB y discos externos:** reconoce **FAT32**, **NTFS** (con opciones seguras `windows_names` vía `udisks2`) y **exFAT** y los monta/abre automáticamente en **Thunar** (sin ejecutar scripts automáticos por seguridad). Para desconectar de forma segura hacé clic derecho en el ícono del disco → **Expulsar**.
+  - *Si un pendrive NTFS no abre en escritura:* suele ocurrir porque Windows dejó activado el **Inicio rápido** o no lo expulsó bien; podés repararlo como administrador con `ntfsfix -d /dev/sdX1` (reemplazando `sdX1` por la partición real).
+  - *Particiones internas:* por seguridad, montar discos fijos internos en Thunar pide la clave `root`.
+- **CD y DVD:** los discos de datos (ISO9660 y **UDF** mediante `udftools`) se montan automáticamente al insertarlos y el usuario pertenece a los grupos `cdrom`/`optical` (`eject` disponible). Para grabar CD/DVD está instalado **Xfburn**. Para **CD de audio** (con `libcdio-paranoia`) o **DVD de video**, abrí **Celluloid** (o usá `celluloid cdda://` / `celluloid dvd://`). *Nota:* los DVDs comerciales cifrados con CSS requieren instalar `libdvdcss2` aparte (no viene en los repositorios estándar de Debian).
+- **Ahorro de batería:** las tareas pesadas de mantenimiento (`apt-daily`, `fstrim`, `plocate`) corren únicamente conectadas a corriente **AC**, `plocate-updatedb.timer` queda desactivado por defecto para no desgastar discos HDD, `cups-browsed` está desactivado y **TLP** aplica perfil equilibrado (ágil en AC, silencioso y frío en batería).
 - **Rescate de Archivos y Discos (Inicio → Rescate de Archivos y Discos):** acceso guiado a **Discos (`gnome-disks`)** para formatear USBs o grabar ISOs, **Grsync** para respaldos incrementales a disco externo, **Timeshift** manual y **PhotoRec / TestDisk** para recuperar archivos borrados o particiones (también incluye `ddrescue` y `partclone`).
 - **Paquetes Sin Internet (Inicio → Paquetes Sin Internet (.deb)):** permite instalar archivos `.deb` guardados en `~/paquetes-offline/` o generar pedidos `.sig` con **`apt-offline`** para actualizar desde otra PC vía pendrive.
 - **En caso de emergencia en el arranque:** si necesitás editar parámetros de **GRUB**, presioná `e` en el menú de arranque e ingresá el usuario `admin` y la contraseña secreta de administrador.
