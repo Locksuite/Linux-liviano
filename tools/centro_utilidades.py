@@ -66,6 +66,7 @@ TOOL_CATALOG: list[ToolItem] = [
     ToolItem("selector-simbolos", "Calendario y Notas", "😊", "Selector de Emojis y Símbolos", "Inserta emojis, flechas, checks (✓) y monedas (₪ €).", ("selector-simbolos",), "Win + .", "emojis simbolos shekel"),
 
     # Rescate, Discos y Sistema
+    ToolItem("chequeo-salud", "Rescate y Sistema", "🩺", "Salud de la PC (CrystalDisk y Carga)", "Horas de uso, salud S.M.A.R.T., batería, carga segura y temperaturas.", ("chequeo-salud",), "", "salud diagnostico crystaldisk smart horas uso bateria carga recalienta temperatura ventilador"),
     ToolItem("config-mouse", "Rescate y Sistema", "🖱️", "Configurar Mouse y Touchpad", "Ajustá rapidez, sensibilidad, rueda, cursor y doble clic fácilmente.", ("config-mouse",), "", "mouse raton touchpad sensibilidad velocidad puntero cursor"),
     ToolItem("estado-sistema", "Rescate y Sistema", "📊", "Estado del Sistema y Limpieza", "RAM, zRAM, temperatura, batería, S.M.A.R.T., SFTP LAN y liberar espacio.", ("estado-sistema",), "", "ram disco smart limpiar sftp"),
     ToolItem("rescate-discos", "Rescate y Sistema", "🛟", "Rescate de Archivos, Discos y Respaldos", "Discos USB, Grsync, Timeshift manual y recuperación PhotoRec/TestDisk.", ("rescate-discos",), "", "discos usb photorec testdisk grsync timeshift"),
@@ -111,6 +112,7 @@ def _resolve_command(cmd: tuple[str, ...]) -> list[str] | None:
         return ["drawing"]
     # Fallback local en repo durante pruebas antes de install.sh
     py_map = {
+        "chequeo-salud": TOOLS_DIR / "chequeo_salud.py",
         "config-mouse": TOOLS_DIR / "config_mouse.py",
         "buscador-contenido": TOOLS_DIR / "buscador_contenido.py",
         "herramientas-archivos": TOOLS_DIR / "herramientas_archivos.py",

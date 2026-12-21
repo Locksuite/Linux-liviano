@@ -367,7 +367,26 @@ def launch_gui() -> int:
 
     status_var = tk.StringVar(value="Listo • 0 MB de consumo cuando esta ventana está cerrada.")
 
+    def _open_salud_pc() -> None:
+        if shutil.which("chequeo-salud"):
+            subprocess.Popen(["chequeo-salud"], start_new_session=True)
+            status_var.set("Abriendo Salud de la PC...")
+        elif (TOOLS_DIR / "chequeo_salud.py").is_file():
+            subprocess.Popen([sys.executable, str(TOOLS_DIR / "chequeo_salud.py")], start_new_session=True)
+            status_var.set("Abriendo Salud de la PC...")
+        else:
+            messagebox.showinfo("Herramienta no instalada", "Ejecutá Fase 5 del instalador para instalar chequeo-salud.", parent=root)
+
     def _header_right(box: tk.Frame) -> None:
+        ui_theme.make_button(
+            box,
+            "🩺 Salud PC",
+            _open_salud_pc,
+            variant="primary",
+            padx=9,
+            pady=4,
+            font_size=8,
+        ).pack(side=tk.LEFT, padx=(0, 6))
         ui_theme.make_button(
             box,
             "🔄 Actualizar",
@@ -376,7 +395,7 @@ def launch_gui() -> int:
             padx=9,
             pady=4,
             font_size=8,
-        ).pack()
+        ).pack(side=tk.LEFT)
 
     ui_theme.make_header(
         root,

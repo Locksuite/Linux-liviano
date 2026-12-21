@@ -82,9 +82,11 @@ PYEOF
     # Desactivar cualquier cron automático residual de Timeshift
     rm -f /etc/cron.d/timeshift-hourly /etc/cron.d/timeshift-boot 2>/dev/null || true
 
-    # Instalar monitor bajo demanda Estado del Sistema, Rescate, Paquetes Offline y helper Polkit (0 MB RAM en reposo)
+    # Instalar monitor bajo demanda Estado del Sistema, Salud de la PC, Rescate, Paquetes Offline y helper Polkit (0 MB RAM en reposo)
     install_file "${REPO_ROOT}/tools/estado_sistema.py" /usr/local/bin/estado-sistema 0755
     install_file "${REPO_ROOT}/tools/estado-sistema.desktop" /usr/share/applications/estado-sistema.desktop 0644
+    install_file "${REPO_ROOT}/tools/chequeo_salud.py" /usr/local/bin/chequeo-salud 0755
+    install_file "${REPO_ROOT}/tools/chequeo-salud.desktop" /usr/share/applications/chequeo-salud.desktop 0644
     install_file "${REPO_ROOT}/tools/rescate_discos.py" /usr/local/bin/rescate-discos 0755
     install_file "${REPO_ROOT}/tools/rescate-discos.desktop" /usr/share/applications/rescate-discos.desktop 0644
     install_file "${REPO_ROOT}/tools/paquetes_offline.py" /usr/local/bin/paquetes-offline 0755

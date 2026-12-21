@@ -18,6 +18,7 @@ import asistente_core  # noqa: E402
 import buscador_contenido  # noqa: E402
 import calendario_hebreo  # noqa: E402
 import centro_utilidades  # noqa: E402
+import chequeo_salud  # noqa: E402
 import compartir_wifi  # noqa: E402
 import estado_sistema  # noqa: E402
 import herramientas_archivos  # noqa: E402
@@ -1136,7 +1137,7 @@ class TestAsistenteLocal(unittest.TestCase):
         smoke_script = """
 import gc, sys, tkinter as tk
 sys.path.insert(0, sys.argv[1])
-import estado_sistema, compartir_wifi, selector_simbolos, sha256_check
+import estado_sistema, chequeo_salud, compartir_wifi, selector_simbolos, sha256_check
 import buscador_contenido, herramientas_archivos, calendario_hebreo
 import rescate_discos, paquetes_offline, centro_utilidades, asistente_local, config_mouse
 
@@ -1149,6 +1150,7 @@ tk.Tk.mainloop = _auto_close
 
 for name, fn in [
     ('estado_sistema', estado_sistema.launch_gui),
+    ('chequeo_salud', chequeo_salud.launch_gui),
     ('compartir_wifi', compartir_wifi.launch_gui),
     ('selector_simbolos', selector_simbolos.launch_picker),
     ('sha256_check', lambda: sha256_check.launch_gui([])),
@@ -1172,6 +1174,261 @@ for name, fn in [
             check=False,
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+
+class TestChequeoSalud(unittest.TestCase):
+    def test_format_power_on_hours(self) -> None:
+        self.assertEqual(chequeo_salud.format_power_on_hours(None), "No reportado")
+        self.assertIn("< 1 día", chequeo_salud.format_power_on_hours(5))
+        self.assertIn("500 h", chequeo_salud.format_power_on_hours(500))
+        txt = chequeo_salud.format_power_on_hours(14320)
+        self.assertIn("14.320 h", txt)
+        self.assertIn("1 año", txt)
+
+    def test_smart_sata_healthy_caution_and_bad(self) -> None:
+        healthy = chequeo_salud.parse_smart_disk_entry(
+            {
+                "device": "/dev/sda",
+                "mode": "auto",
+                "smart": {
+                    "model_name": "ST500LT012",
+                    "serial_number": "ABC123",
+                    "rotation_rate": 5400,
+                    "user_capacity": {"bytes": 500107862016},
+                    "smart_status": {"passed": True},
+                    "power_on_time": {"hours": 8400},
+                    "power_cycle_count": 1200,
+                    "temperature": {"current": 34},
+                    "ata_smart_attributes": {
+                        "table": [
+                            {"id": 5, "name": "Reallocated_Sector_Ct", "value": 100, "worst": 100, "thresh": 10, "raw": {"value": 0, "string": "0"}},
+                            {"id": 197, "name": "Current_Pending_Sector", "value": 100, "worst": 100, "thresh": 0, "raw": {"value": 0, "string": "0"}},
+                        ]
+                    },
+                },
+            }
+        )
+        self.assertEqual(healthy.status, "ok")
+        self.assertEqual(healthy.status_text, "Bueno")
+        self.assertEqual(healthy.power_on_hours, 8400)
+        self.assertEqual(healthy.power_cycles, 1200)
+        self.assertEqual(healthy.temp_c, 34)
+        self.assertIn("5.400 RPM", healthy.disk_type)
+
+        caution = chequeo_salud.parse_smart_disk_entry(
+            {
+                "device": "/dev/sda",
+                "smart": {
+                    "model_name": "WD3200",
+                    "rotation_rate": 5400,
+                    "smart_status": {"passed": True},
+                    "power_on_time": {"hours": 32500},
+                    "ata_smart_attributes": {
+                        "table": [
+                            {"id": 5, "name": "Reallocated_Sector_Ct", "value": 98, "worst": 98, "thresh": 10, "raw": {"value": 4, "string": "4"}},
+                        ]
+                    },
+                },
+            }
+        )
+        self.assertEqual(caution.status, "warn")
+        self.assertEqual(caution.status_text, "Precaución")
+        self.assertTrue(any("reasignados" in f for f in caution.findings))
+
+        bad = chequeo_salud.parse_smart_disk_entry(
+            {
+                "device": "/dev/sda",
+                "smart": {
+                    "model_name": "OLD_HDD",
+                    "smart_status": {"passed": False},
+                    "ata_smart_attributes": {
+                        "table": [
+                            {"id": 198, "name": "Offline_Uncorrectable", "value": 50, "worst": 50, "thresh": 0, "raw": {"value": 12, "string": "12"}},
+                        ]
+                    },
+                },
+            }
+        )
+        self.assertEqual(bad.status, "bad")
+        self.assertEqual(bad.status_text, "Malo")
+
+    def test_smart_sata_day_hour_fallback(self) -> None:
+        rep = chequeo_salud.parse_smart_disk_entry(
+            {
+                "device": "/dev/sda",
+                "smart": {
+                    "model_name": "TEST_HDD",
+                    "smart_status": {"passed": True},
+                    "ata_smart_attributes": {
+                        "table": [
+                            {"id": 9, "name": "Power_On_Hours", "value": 90, "worst": 90, "thresh": 0, "raw": {"value": 10, "string": "10d+5h+00m"}},
+                        ]
+                    },
+                },
+            }
+        )
+        self.assertEqual(rep.power_on_hours, 245)
+
+    def test_smart_nvme_health_and_tbw(self) -> None:
+        nvme = chequeo_salud.parse_smart_disk_entry(
+            {
+                "device": "/dev/nvme0n1",
+                "smart": {
+                    "model_name": "SAMSUNG MZVLQ",
+                    "device": {"protocol": "NVMe"},
+                    "smart_status": {"passed": True},
+                    "nvme_smart_health_information_log": {
+                        "critical_warning": 0,
+                        "temperature": 39,
+                        "available_spare": 100,
+                        "available_spare_threshold": 10,
+                        "percentage_used": 12,
+                        "data_units_read": 20_000_000,
+                        "data_units_written": 15_000_000,
+                        "power_cycles": 450,
+                        "power_on_hours": 1850,
+                        "unsafe_shutdowns": 9,
+                        "media_errors": 0,
+                    },
+                },
+            }
+        )
+        self.assertEqual(nvme.status, "ok")
+        self.assertEqual(nvme.disk_type, "NVMe SSD")
+        self.assertEqual(nvme.health_pct, 88)
+        self.assertEqual(nvme.power_on_hours, 1850)
+        self.assertAlmostEqual(nvme.tb_written or 0.0, 7.68, places=2)
+
+    def test_battery_and_charging_safety_scenarios(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ps = Path(tmp)
+            ac = ps / "ACAD"
+            bat = ps / "BAT0"
+            ac.mkdir()
+            bat.mkdir()
+
+            def write_attrs(folder: Path, mapping: dict[str, str]) -> None:
+                for k, v in mapping.items():
+                    (folder / k).write_text(v + "\n", encoding="utf-8")
+
+            # 1) Normal Li-ion charging (12.6V on 11.1V nominal = 1.135x MUST be safe!)
+            write_attrs(ac, {"type": "Mains", "online": "1"})
+            write_attrs(
+                bat,
+                {
+                    "type": "Battery",
+                    "present": "1",
+                    "status": "Charging",
+                    "capacity": "55",
+                    "energy_now": "20000000",
+                    "energy_full": "36000000",
+                    "energy_full_design": "40000000",
+                    "power_now": "22000000",
+                    "voltage_now": "12600000",
+                    "voltage_min_design": "11100000",
+                    "temp": "335",
+                    "cycle_count": "180",
+                    "health": "Good",
+                },
+            )
+            ac_on, _names, bats = chequeo_salud.read_ac_and_batteries(ps)
+            self.assertTrue(ac_on)
+            self.assertEqual(len(bats), 1)
+            self.assertEqual(bats[0].safety_status, "ok")
+            self.assertEqual(bats[0].health_pct, 90.0)
+            self.assertEqual(bats[0].temp_c, 33.5)
+            self.assertIsNotNone(bats[0].eta_hours)
+
+            # 2) Charger plugged in, yet discharging -> CRITICAL alert
+            write_attrs(bat, {"status": "Discharging", "capacity": "40", "power_now": "14000000"})
+            _ac_on, _names, bats2 = chequeo_salud.read_ac_and_batteries(ps)
+            self.assertEqual(bats2[0].safety_status, "bad")
+            self.assertTrue(any("descargándose" in f for f in bats2[0].safety_findings))
+
+            # 3) Overheating battery + overvoltage -> CRITICAL alert
+            write_attrs(bat, {"status": "Charging", "temp": "520", "voltage_now": "14500000"})
+            _ac_on, _names, bats3 = chequeo_salud.read_ac_and_batteries(ps)
+            self.assertEqual(bats3[0].safety_status, "bad")
+            self.assertTrue(any("52.0°C" in f for f in bats3[0].safety_findings))
+            self.assertTrue(any("Voltaje anormalmente alto" in f for f in bats3[0].safety_findings))
+
+            # 4) Stuck charging without threshold -> WARN; with threshold -> OK
+            write_attrs(bat, {"status": "Not charging", "capacity": "60", "temp": "320", "voltage_now": "11800000"})
+            _ac_on, _names, bats4 = chequeo_salud.read_ac_and_batteries(ps)
+            self.assertEqual(bats4[0].safety_status, "warn")
+            write_attrs(bat, {"charge_control_end_threshold": "60"})
+            _ac_on, _names, bats5 = chequeo_salud.read_ac_and_batteries(ps)
+            self.assertEqual(bats5[0].safety_status, "ok")
+
+    def test_thermals_fans_throttling_and_hw_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hw = root / "hwmon"
+            hw0 = hw / "hwmon0"
+            hw0.mkdir(parents=True)
+            (hw0 / "name").write_text("coretemp\n", encoding="utf-8")
+            (hw0 / "temp1_label").write_text("Package id 0\n", encoding="utf-8")
+            (hw0 / "temp1_input").write_text("81000\n", encoding="utf-8")
+            (hw0 / "temp1_crit").write_text("100000\n", encoding="utf-8")
+            (hw0 / "fan1_input").write_text("0\n", encoding="utf-8")
+
+            cpu_sys = root / "cpu"
+            c0 = cpu_sys / "cpu0"
+            (c0 / "thermal_throttle").mkdir(parents=True)
+            (c0 / "cpufreq").mkdir(parents=True)
+            (c0 / "cpufreq" / "scaling_governor").write_text("powersave\n", encoding="utf-8")
+            (c0 / "thermal_throttle" / "package_throttle_count").write_text("7\n", encoding="utf-8")
+            c1 = cpu_sys / "cpu1"
+            (c1 / "thermal_throttle").mkdir(parents=True)
+            (c1 / "thermal_throttle" / "package_throttle_count").write_text("7\n", encoding="utf-8")
+
+            rep = chequeo_salud.build_health_report(
+                hwmon_dir=hw,
+                thermal_dir=root / "thermal",
+                power_supply_dir=root / "ps",
+                block_dir=root / "block",
+                cpu_sys_dir=cpu_sys,
+                check_services=False,
+                hw_errors=chequeo_salud.analyze_hw_errors(
+                    {
+                        "source": "journalctl",
+                        "lines": [
+                            "kernel: blk_update_request: I/O error, dev sda, sector 1234",
+                            "bluetoothd: harmless notice",
+                        ],
+                    }
+                ),
+            )
+            self.assertEqual(rep.overall_status, "bad")
+            # Package throttle count uses max (7), not sum (14)
+            self.assertEqual(rep.cpu.pkg_throttle_count, 7)
+            self.assertTrue(any("0 RPM" in c.detail for c in rep.checks))
+            self.assertTrue(rep.hw_errors and len(rep.hw_errors.findings) == 1)
+
+    def test_cli_and_json_modes(self) -> None:
+        proc_cli = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "tools" / "chequeo_salud.py"), "--cli"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_cli.returncode, 0, msg=proc_cli.stderr)
+        self.assertIn("Veredicto", proc_cli.stdout)
+        self.assertIn("Salud de la PC", proc_cli.stdout)
+
+        import json
+
+        proc_json = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "tools" / "chequeo_salud.py"), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_json.returncode, 0, msg=proc_json.stderr)
+        payload = json.loads(proc_json.stdout)
+        self.assertIn("overall_status", payload)
+        self.assertIn("checks", payload)
+        self.assertIn("batteries", payload)
 
 
 if __name__ == "__main__":

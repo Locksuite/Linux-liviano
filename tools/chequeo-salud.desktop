@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Salud de la PC (Diagnóstico)
+Comment=Horas de uso (estilo CrystalDisk), batería, carga segura y temperaturas (0 MB al cerrar)
+Exec=/usr/local/bin/chequeo-salud
+Icon=preferences-system-performance
+Terminal=false
+Categories=System;Monitor;Utility;
+StartupNotify=false
+Keywords=salud;diagnostico;crystaldisk;smart;horas;uso;bateria;carga;temperatura;calor;ventilador;

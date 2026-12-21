@@ -319,7 +319,7 @@ else
     pass "Sin hardware Bluetooth detectado (bluetooth.service omitido por systemd)"
 fi
 
-for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema sha256-check \
+for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema chequeo-salud sha256-check \
     selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad config-mouse probar-camara linux-liviano-maint asistente-local \
     centro-utilidades buscador-contenido herramientas-archivos calendario-hebreo rescate-discos paquetes-offline \
     tesseract qrencode zbarimg ffmpeg pdfunite gs ncdu smartctl eject fsck.vfat \

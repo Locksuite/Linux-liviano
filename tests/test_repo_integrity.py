@@ -84,6 +84,8 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/config-mouse.desktop",
             "tools/estado_sistema.py",
             "tools/estado-sistema.desktop",
+            "tools/chequeo_salud.py",
+            "tools/chequeo-salud.desktop",
             "tools/sha256_check.py",
             "tools/sha256-check.sh",
             "tools/sha256-check.desktop",
@@ -318,6 +320,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/buscador-contenido.desktop",
             "tools/calendario-hebreo.desktop",
             "tools/centro-utilidades.desktop",
+            "tools/chequeo-salud.desktop",
             "tools/compartir-wifi.desktop",
             "tools/config-mouse.desktop",
             "tools/estado-sistema.desktop",
@@ -405,6 +408,24 @@ class TestRepoIntegrity(unittest.TestCase):
         verify_txt = (REPO_ROOT / "tests/verify.sh").read_text(encoding="utf-8")
         self.assertIn("AHCI_RUNTIME_PM_ON_BAT=on", verify_txt)
         self.assertIn("lsblk -s -no TYPE,ROTA,RM", verify_txt)
+
+    def test_chequeo_salud_invariants(self) -> None:
+        phase05 = (REPO_ROOT / "scripts/05-dev-ia-respaldos.sh").read_text(encoding="utf-8")
+        self.assertIn("tools/chequeo_salud.py", phase05)
+        self.assertIn("/usr/local/bin/chequeo-salud", phase05)
+        self.assertIn("tools/chequeo-salud.desktop", phase05)
+
+        maint_txt = (REPO_ROOT / "tools/linux_liviano_maint.sh").read_text(encoding="utf-8")
+        self.assertIn("smart-full|hw-errors|health-full", maint_txt)
+        self.assertIn("VALID_DEV_RE", maint_txt)
+        self.assertNotIn("smartctl -t ", maint_txt)
+
+        verify_txt = (REPO_ROOT / "tests/verify.sh").read_text(encoding="utf-8")
+        self.assertIn("chequeo-salud", verify_txt)
+
+        cs_txt = (REPO_ROOT / "tools/chequeo_salud.py").read_text(encoding="utf-8")
+        self.assertNotIn("smartctl -t ", cs_txt)
+        self.assertIn("linux-liviano-maint", cs_txt)
 
 
 if __name__ == "__main__":

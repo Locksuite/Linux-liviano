@@ -2043,7 +2043,10 @@ def battery_status_result() -> AssistantResult:
         summary=summary,
         intent="battery",
         items=items,
-        actions=[ActionButton("Abrir Estado del Sistema", "run_cmd", {"cmd": ["estado-sistema"]})],
+        actions=[
+            ActionButton("Revisar carga segura", "run_cmd", {"cmd": ["chequeo-salud"]}),
+            ActionButton("Abrir Estado del Sistema", "run_cmd", {"cmd": ["estado-sistema"]}),
+        ],
     )
 
 

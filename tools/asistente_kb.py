@@ -1007,6 +1007,20 @@ CURATED_RECIPES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "ts_pc_health_crystaldisk",
+        "title": "Revisar salud de la PC, horas de uso (CrystalDisk) y carga segura",
+        "keywords": "salud pc diagnostico crystaldisk horas uso desgaste bateria cargando mal cargador recalienta temperatura ventilador smart errores",
+        "body": (
+            "Abrí «Salud de la PC (Diagnóstico)» (0 MB al cerrar) para revisar de un vistazo si la notebook funciona bien, "
+            "si la batería/cargador están cargando de forma segura (voltaje, W, temperatura y desgaste), temperaturas y ventiladores, "
+            "y con clave admin leer S.M.A.R.T. estilo CrystalDisk (horas de encendido, encendidos, sectores dañados, TBW y logs de hardware)."
+        ),
+        "actions": [
+            ("Abrir Salud de la PC", "run_cmd", {"cmd": ["chequeo-salud"]}),
+            ("Abrir Estado del Sistema", "run_cmd", {"cmd": ["estado-sistema"]}),
+        ],
+    },
+    {
         "id": "ts_screen_capture",
         "title": "Cómo sacar captura de pantalla completa o de una zona",
         "keywords": "captura pantalla foto region recorte impr pant screenshooter",
@@ -1187,6 +1201,7 @@ APP_LAUNCH_ALIASES: list[tuple[tuple[str, ...], str, list[str], list[list[str]]]
     (("explorador", "thunar", "archivos", "carpetas"), "Explorador de Archivos (Thunar)", ["thunar"], []),
     (("renombrador", "renombrar lote", "bulk rename"), "Renombrador Masivo (Thunar)", ["thunar", "--bulk-rename"], []),
     (("mouse", "raton", "puntero", "cursor", "sensibilidad"), "Configurar Mouse y Touchpad", ["config-mouse"], []),
+    (("salud pc", "salud de la pc", "chequeo salud", "crystaldisk", "horas de uso", "diagnostico pc", "carga segura"), "Salud de la PC (Diagnóstico)", ["chequeo-salud"], [["estado-sistema"]]),
     (("estado del sistema", "estado", "sistema", "smart"), "Estado del Sistema", ["estado-sistema"], []),
     (("terminal", "consola"), "Terminal XFCE", ["xfce4-terminal"], []),
     (("administrador de tareas", "tareas", "taskmanager"), "Administrador de Tareas", ["xfce4-taskmanager"], []),
@@ -1249,6 +1264,8 @@ SUGGESTED_COMMANDS: tuple[str, ...] = (
     "mi ip",
     "pendrives conectados",
     "bateria",
+    "salud de la pc",
+    "crystaldisk horas de uso",
     "limpiar temporales",
     "ver atajos",
     "que fecha hebrea es hoy",
