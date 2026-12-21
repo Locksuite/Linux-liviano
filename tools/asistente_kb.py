@@ -610,7 +610,7 @@ CURATED_RECIPES: list[dict[str, Any]] = [
         "keywords": "internet pagina bloqueada lista blanca locksuite whitelist cdn fotos estilos squid",
         "body": (
             "1. Abrí Inicio → LockSuite — Gestor de Lista Blanca (pedirá la contraseña root).\n"
-            "2. En Lista Blanca podés activar 25 servicios en 1 clic (Gmail, Drive, Docs, Zoom, Mercado Pago, etc.).\n"
+            "2. En Configuración → Aplicaciones y Dominios podés activar 26 servicios en 1 clic (Gmail, Drive, Docs, Zoom, Emess, Mercado Pago, etc.).\n"
             "3. Si un sitio aprobado carga sin fotos o roto, entrá a Bloqueados Recientes, "
             "filtrá por 'Últimos 30 seg' y permití el dominio CDN faltante."
         ),

@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+import ctypes
+import ctypes.util
 from dataclasses import dataclass, field
 from datetime import datetime
+import hmac
 import ipaddress
 import json
 import os
@@ -35,7 +38,9 @@ if str(SCRIPT_DIR) not in sys.path:
 from whitelist_presets import (  # noqa: E402
     CATALOG,
     CATALOG_BY_ID,
+    CUSTOM_BLOCKED_PACK_NAME,
     CUSTOM_PACK_NAME,
+    ID_KOSHER_BLOCK,
     SERVICE_PRESETS,
     PresetDefinition,
     covers_kosher_blocked_sites,
@@ -967,6 +972,59 @@ def add_domain_to_pack(
     return pack, True
 
 
+def reserved_pack_names(cfg: WhitelistConfig) -> list[str]:
+    names: list[str] = []
+    seen: set[str] = set()
+    for p in CATALOG:
+        for val in (p.name, p.id):
+            if val and val.strip().lower() not in seen:
+                seen.add(val.strip().lower())
+                names.append(val.strip())
+    if CUSTOM_BLOCKED_PACK_NAME.lower() not in seen:
+        seen.add(CUSTOM_BLOCKED_PACK_NAME.lower())
+        names.append(CUSTOM_BLOCKED_PACK_NAME)
+    for pack in cfg.packs:
+        if (pack.built_in or pack.blocks) and pack.name.strip():
+            key = pack.name.strip().lower()
+            if key not in seen:
+                seen.add(key)
+                names.append(pack.name.strip())
+    return names
+
+
+def add_blocked_domain(
+    cfg: WhitelistConfig,
+    pattern: str,
+    pack_name: str = CUSTOM_BLOCKED_PACK_NAME,
+    enabled: bool = True,
+) -> tuple[DomainPack, bool]:
+    """Agrega un dominio/patrón a un paquete de bloqueo personalizado (prioridad en Squid)."""
+    clean = pattern.strip().lower().rstrip(".")
+    if not is_valid_pattern(clean):
+        raise ValueError(f"Patrón de dominio inválido: '{pattern}'.")
+
+    target_name = pack_name.strip() or CUSTOM_BLOCKED_PACK_NAME
+    pack = next(
+        (
+            p
+            for p in cfg.packs
+            if not p.built_in and p.blocks and _same_name(p.name, target_name)
+        ),
+        None,
+    )
+    if pack is None:
+        pack = DomainPack(name=target_name, enabled=enabled, built_in=False, blocks=True)
+        cfg.packs.append(pack)
+
+    if any(d.strip().lower() == clean for d in pack.domains):
+        return pack, False
+
+    pack.domains.append(clean)
+    if enabled:
+        pack.enabled = True
+    return pack, True
+
+
 def remove_domain_from_config(cfg: WhitelistConfig, pattern: str, pack_key: str | None = None) -> int:
     target = pattern.strip().lower().rstrip(".")
     removed_count = 0
@@ -1003,6 +1061,443 @@ def reset_factory_presets(cfg: WhitelistConfig, keep_custom: bool = True) -> Whi
                     )
                 )
     return fresh
+
+
+# ------------------------------------------------------------------
+# Copia de seguridad .txt compatible con LockSuite Windows
+# ------------------------------------------------------------------
+_SEC_OPTIONS = "OPCIONES"
+_SEC_ACTIVE = "PAQUETES_PERMITIDOS_ACTIVOS"
+_SEC_DISABLED = "PAQUETES_PERMITIDOS_DESACTIVADOS"
+_SEC_BLOCK_PACKS = "PAQUETES_BLOQUEO"
+_SEC_CUSTOM_ALLOW = "DOMINIOS_PERMITIDOS_PERSONALIZADOS"
+_SEC_EXCLUDED = "DOMINIOS_EXCLUIDOS_DE_PAQUETES"
+_SEC_PROHIBITED = "DOMINIOS_PROHIBIDOS"
+_SEC_ALL_SUMMARY = "RESUMEN_TODOS_LOS_DOMINIOS_PERMITIDOS"
+_SEC_SIMPLE_ALLOW = "PERMITIDOS"
+_SEC_SIMPLE_BLOCK = "PROHIBIDOS"
+_SEC_SIMPLE_BLOCK_ALT = "BLOQUEADOS"
+
+
+def _strip_backup_comment(line: str, preserve_hash_before_pipe: bool = False) -> str:
+    stripped = line.lstrip()
+    if stripped.startswith("#"):
+        return ""
+    if preserve_hash_before_pipe and "|" in line:
+        return line
+    return line.split("#", 1)[0]
+
+
+def _parse_custom_backup_line(line: str, default_pack: str) -> tuple[str, str, bool, bool]:
+    if "|" not in line:
+        return default_pack, line.strip(), True, False
+    parts = [p.strip() for p in line.split("|")]
+    pack_name = parts[0] or default_pack
+    domain_raw = parts[1] if len(parts) >= 2 else ""
+    enabled = True
+    if len(parts) >= 3 and parts[2].upper() == "INACTIVO":
+        enabled = False
+    return pack_name, domain_raw, enabled, True
+
+
+def export_domains_backup_txt(cfg: WhitelistConfig, timestamp: datetime | None = None) -> str:
+    """Exporta la configuración completa en el formato .txt legible de LockSuite."""
+    ts = timestamp or datetime.now()
+    lines = [
+        "# LockSuite Linux - Copia de seguridad de dominios (permitidos y prohibidos)",
+        f"# Fecha: {ts.strftime('%Y-%m-%d %H:%M:%S')}",
+        "# Formato: 1",
+        "#",
+        "# Sintaxis de patrones:",
+        "#   ejemplo.com      -> permite/bloquea ejemplo.com y todos sus subdominios",
+        "#   =ejemplo.com     -> solo el host exacto ejemplo.com",
+        "#   lh*.ejemplo.com  -> comodín dentro de la primera etiqueta",
+        "#",
+        "# Compatible con copias de seguridad .txt de LockSuite Windows.",
+        "",
+        f"[{_SEC_ACTIVE}]",
+        "# Paquetes de fábrica habilitados:",
+    ]
+    built_in_allow = [p for p in cfg.packs if p.built_in and not p.blocks]
+    for p in built_in_allow:
+        if p.enabled:
+            lines.append(f"{p.id or p.name} | {p.name}")
+
+    lines.extend(["", f"[{_SEC_DISABLED}]", "# Paquetes de fábrica desactivados:"])
+    for p in built_in_allow:
+        if not p.enabled:
+            lines.append(f"{p.id or p.name} | {p.name}")
+
+    lines.extend(["", f"[{_SEC_BLOCK_PACKS}]", "# Paquetes de bloqueo fijo:"])
+    for p in cfg.packs:
+        if p.built_in and p.blocks:
+            lines.append(f"{p.id or p.name} | {p.name} | {'ACTIVO' if p.enabled else 'INACTIVO'}")
+
+    lines.extend(["", f"[{_SEC_CUSTOM_ALLOW}]", "# Dominios permitidos personalizados:"])
+    for p in cfg.packs:
+        if not p.built_in and not p.blocks:
+            state = "ACTIVO" if p.enabled else "INACTIVO"
+            safe_name = p.name.replace("|", "-")
+            for d in p.domains:
+                if d.strip():
+                    lines.append(f"{safe_name} | {d.strip()} | {state}")
+
+    lines.extend(["", f"[{_SEC_EXCLUDED}]", "# Dominios de fábrica quitados manualmente de un paquete:"])
+    for p in cfg.packs:
+        if p.built_in:
+            for d in p.excluded:
+                if d.strip():
+                    lines.append(f"{p.id or p.name} | {d.strip()}")
+
+    kosher_defaults = {
+        d.strip().lower() for d in (CATALOG_BY_ID.get(ID_KOSHER_BLOCK).domains if ID_KOSHER_BLOCK in CATALOG_BY_ID else ())
+    }
+    lines.extend(["", f"[{_SEC_PROHIBITED}]", "# Dominios PROHIBIDOS (bloqueo fijo kosher + bloqueos personalizados):"])
+    for p in cfg.packs:
+        if p.blocks:
+            lines.append(f"# --- {p.name} ({'ACTIVO' if p.enabled else 'INACTIVO'}) ---")
+            safe_name = p.name.replace("|", "-")
+            for d in p.domains:
+                clean = d.strip()
+                if not clean:
+                    continue
+                if p.built_in:
+                    if not p.enabled and clean.lower() not in kosher_defaults:
+                        lines.append(f"{safe_name} | {clean} | INACTIVO")
+                    else:
+                        lines.append(clean)
+                else:
+                    lines.append(f"{safe_name} | {clean} | {'ACTIVO' if p.enabled else 'INACTIVO'}")
+
+    lines.extend(["", f"[{_SEC_ALL_SUMMARY}]", "# Inventario completo de todos los dominios PERMITIDOS actualmente:"])
+    for p in cfg.packs:
+        if p.enabled and not p.blocks:
+            suffix = f" ({p.id})" if p.id else ""
+            lines.append(f"# --- {p.name}{suffix} ---")
+            for d in p.domains:
+                if d.strip():
+                    lines.append(d.strip())
+
+    return "\n".join(lines) + "\n"
+
+
+def _find_builtin_pack(cfg: WhitelistConfig, key: str) -> DomainPack | None:
+    needle = key.strip().lower()
+    for p in cfg.packs:
+        if p.built_in and ((p.id and p.id.lower() == needle) or _same_name(p.name, key)):
+            return p
+    return None
+
+
+def _ensure_custom_pack(cfg: WhitelistConfig, name: str, blocks: bool, enabled: bool) -> DomainPack:
+    for p in cfg.packs:
+        if not p.built_in and p.blocks == blocks and _same_name(p.name, name):
+            if enabled:
+                p.enabled = True
+            return p
+    pack = DomainPack(name=name, enabled=enabled, built_in=False, blocks=blocks)
+    cfg.packs.append(pack)
+    return pack
+
+
+def import_domains_backup_txt(
+    content: str,
+    current_config: WhitelistConfig | None = None,
+    replace_custom_in_simple_mode: bool = False,
+) -> dict[str, object]:
+    """Importa respaldos .txt de LockSuite (Windows/Linux) o listas simples [PERMITIDOS]/[PROHIBIDOS]."""
+    if not content or not content.strip():
+        return {"success": False, "error": "El archivo está vacío."}
+
+    raw_lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    structured_headers = {
+        f"[{_SEC_ACTIVE}]",
+        f"[{_SEC_DISABLED}]",
+        f"[{_SEC_BLOCK_PACKS}]",
+        f"[{_SEC_CUSTOM_ALLOW}]",
+        f"[{_SEC_EXCLUDED}]",
+        f"[{_SEC_ALL_SUMMARY}]",
+    }
+    is_full = any(_strip_backup_comment(ln).strip().upper() in structured_headers for ln in raw_lines)
+    invalid: list[str] = []
+
+    if is_full:
+        cfg = default_config()
+        has_real_allow = any(
+            _strip_backup_comment(ln).strip().upper() in {f"[{_SEC_ACTIVE}]", f"[{_SEC_DISABLED}]", f"[{_SEC_CUSTOM_ALLOW}]"}
+            for ln in raw_lines
+        )
+        kosher_defaults = {
+            d.strip().lower() for d in (CATALOG_BY_ID.get(ID_KOSHER_BLOCK).domains if ID_KOSHER_BLOCK in CATALOG_BY_ID else ())
+        }
+        section = ""
+        applied = False
+        summary_candidates: list[str] = []
+
+        for raw_ln in raw_lines:
+            preserve_hash = section in {_SEC_CUSTOM_ALLOW, _SEC_PROHIBITED}
+            line = _strip_backup_comment(raw_ln, preserve_hash_before_pipe=preserve_hash).strip()
+            if not line:
+                continue
+            if line.startswith("[") and line.endswith("]") and len(line) > 2:
+                section = line[1:-1].strip().upper()
+                continue
+
+            if section == _SEC_OPTIONS:
+                # Opciones exclusivas de Windows (DNS/SNI/extensiones) se ignoran en Linux sin error
+                continue
+            if section == _SEC_ACTIVE:
+                pack = _find_builtin_pack(cfg, line.split("|", 1)[0].strip())
+                if pack is not None and not pack.blocks:
+                    pack.enabled = True
+                    applied = True
+            elif section == _SEC_DISABLED:
+                pack = _find_builtin_pack(cfg, line.split("|", 1)[0].strip())
+                if pack is not None and not pack.blocks:
+                    pack.enabled = False
+                    applied = True
+            elif section == _SEC_BLOCK_PACKS:
+                parts = [p.strip() for p in line.split("|")]
+                pack = _find_builtin_pack(cfg, parts[0])
+                if pack is not None and pack.blocks:
+                    pack.enabled = not (len(parts) >= 3 and parts[2].upper() == "INACTIVO")
+                    applied = True
+            elif section == _SEC_EXCLUDED:
+                parts = [p.strip() for p in line.split("|")]
+                if len(parts) >= 2:
+                    dom = parts[1].lower().rstrip(".")
+                    if not is_valid_pattern(dom):
+                        if parts[1]:
+                            invalid.append(parts[1])
+                        continue
+                    pack = _find_builtin_pack(cfg, parts[0])
+                    if pack is not None and dom not in {x.lower() for x in pack.excluded}:
+                        pack.excluded.append(dom)
+                        applied = True
+            elif section == _SEC_CUSTOM_ALLOW:
+                pack_name, dom_raw, enabled, _has_sep = _parse_custom_backup_line(line, CUSTOM_PACK_NAME)
+                try:
+                    dom = normalize_user_input(dom_raw)
+                except ValueError:
+                    if dom_raw:
+                        invalid.append(dom_raw)
+                    continue
+                if _find_builtin_pack(cfg, pack_name) is not None:
+                    pack_name = CUSTOM_PACK_NAME
+                target = _ensure_custom_pack(cfg, pack_name, blocks=False, enabled=enabled)
+                if dom.lower() not in {x.lower() for x in target.domains}:
+                    target.domains.append(dom)
+                applied = True
+            elif section == _SEC_PROHIBITED:
+                pack_name, dom_raw, enabled, has_sep = _parse_custom_backup_line(line, CUSTOM_BLOCKED_PACK_NAME)
+                try:
+                    dom = normalize_user_input(dom_raw)
+                except ValueError:
+                    if dom_raw:
+                        invalid.append(dom_raw)
+                    continue
+                kosher_pack = _find_builtin_pack(cfg, ID_KOSHER_BLOCK)
+                if not has_sep:
+                    if dom.lower() in kosher_defaults:
+                        continue
+                    if kosher_pack and dom.lower() in {x.lower() for x in kosher_pack.domains}:
+                        continue
+                else:
+                    b_match = _find_builtin_pack(cfg, pack_name)
+                    if b_match is not None and b_match.blocks:
+                        if not b_match.enabled or enabled:
+                            if dom.lower() not in {x.lower() for x in b_match.domains}:
+                                b_match.domains.append(dom)
+                            applied = True
+                            continue
+                        inactive_target = _ensure_custom_pack(
+                            cfg, f"{CUSTOM_BLOCKED_PACK_NAME} (inactivos)", blocks=True, enabled=False
+                        )
+                        if dom.lower() not in {x.lower() for x in inactive_target.domains}:
+                            inactive_target.domains.append(dom)
+                        applied = True
+                        continue
+                    if _find_builtin_pack(cfg, pack_name) is not None:
+                        pack_name = CUSTOM_BLOCKED_PACK_NAME
+                target = _ensure_custom_pack(cfg, pack_name, blocks=True, enabled=enabled)
+                if dom.lower() not in {x.lower() for x in target.domains}:
+                    target.domains.append(dom)
+                applied = True
+            elif section == _SEC_ALL_SUMMARY and not has_real_allow:
+                try:
+                    dom = normalize_user_input(line)
+                except ValueError:
+                    invalid.append(line)
+                    continue
+                summary_candidates.append(dom)
+                applied = True
+
+        if not applied:
+            return {
+                "success": False,
+                "is_full_backup": True,
+                "invalid": invalid,
+                "error": "No se encontraron paquetes ni dominios válidos en el respaldo.",
+            }
+
+        preset_sync(cfg)
+        if not has_real_allow and summary_candidates:
+            active_pats = cfg.active_patterns()
+            for dom in summary_candidates:
+                probe = dom.lstrip("=")
+                if probe.startswith("*."):
+                    probe = "sub." + probe[2:]
+                if not matches_any(active_pats, probe):
+                    add_domain_to_pack(cfg, dom, CUSTOM_PACK_NAME)
+    else:
+        if current_config is not None:
+            cfg = WhitelistConfig.from_json(current_config.to_json())
+        else:
+            cfg = default_config()
+        if replace_custom_in_simple_mode:
+            cfg.packs = [p for p in cfg.packs if p.built_in]
+
+        mode = _SEC_SIMPLE_ALLOW
+        added_any = False
+        for raw_ln in raw_lines:
+            line = _strip_backup_comment(raw_ln).strip()
+            if not line:
+                continue
+            if line.startswith("[") and line.endswith("]") and len(line) > 2:
+                tag = line[1:-1].strip().upper()
+                if tag in {_SEC_SIMPLE_BLOCK, _SEC_SIMPLE_BLOCK_ALT}:
+                    mode = _SEC_SIMPLE_BLOCK
+                elif tag == _SEC_SIMPLE_ALLOW:
+                    mode = _SEC_SIMPLE_ALLOW
+                continue
+            try:
+                dom = normalize_user_input(line)
+            except ValueError:
+                invalid.append(line)
+                continue
+            if mode == _SEC_SIMPLE_BLOCK:
+                add_blocked_domain(cfg, dom, CUSTOM_BLOCKED_PACK_NAME)
+            else:
+                add_domain_to_pack(cfg, dom, CUSTOM_PACK_NAME)
+            added_any = True
+
+        if not added_any:
+            return {
+                "success": False,
+                "is_full_backup": False,
+                "invalid": invalid,
+                "error": "No se encontraron dominios válidos en el archivo.",
+            }
+
+    enabled_packs_count = sum(1 for p in cfg.packs if p.enabled and not p.blocks)
+    return {
+        "success": True,
+        "config": cfg,
+        "is_full_backup": is_full,
+        "enabled_packs": enabled_packs_count,
+        "allow_count": len(cfg.active_patterns()),
+        "block_count": len(cfg.active_block_patterns()),
+        "invalid": invalid,
+    }
+
+
+# ------------------------------------------------------------------
+# Contraseña de administración (usuario root del sistema)
+# ------------------------------------------------------------------
+MIN_ROOT_PASSWORD_LENGTH = 6
+
+
+def _crypt_verify(password: str, stored_hash: str) -> bool:
+    """Verifica una contraseña contra un hash /etc/shadow (incl. yescrypt $y$ en Debian 13)."""
+    lib_name = ctypes.util.find_library("crypt") or "libcrypt.so.1"
+    libcrypt = ctypes.CDLL(lib_name)
+    libcrypt.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    libcrypt.crypt.restype = ctypes.c_char_p
+    pw_bytes = password.encode("utf-8")
+    hash_bytes = stored_hash.encode("utf-8")
+    computed = libcrypt.crypt(pw_bytes, hash_bytes)
+    if not computed:
+        return False
+    return hmac.compare_digest(computed, hash_bytes)
+
+
+def _read_root_shadow_hash(shadow_path: Path = Path("/etc/shadow")) -> tuple[str | None, str | None]:
+    try:
+        content = shadow_path.read_text(encoding="utf-8", errors="replace")
+    except PermissionError:
+        return None, "Se necesitan permisos de administrador (root) para leer la contraseña del sistema."
+    except OSError as exc:
+        return None, f"No se pudo leer {shadow_path}: {exc}"
+
+    for line in content.splitlines():
+        if line.startswith("root:"):
+            parts = line.split(":")
+            if len(parts) >= 2:
+                return parts[1], None
+    return None, "No se encontró la entrada del usuario root."
+
+
+def verify_root_password(
+    password: str,
+    shadow_path: Path = Path("/etc/shadow"),
+) -> tuple[bool, str | None]:
+    """Comprueba si `password` coincide con la contraseña actual de `root`."""
+    if not password:
+        return False, "Ingresá la contraseña de administración."
+    if any(ch in password for ch in ("\x00", "\n", "\r")):
+        return False, "La contraseña contiene caracteres inválidos."
+
+    stored_hash, err = _read_root_shadow_hash(shadow_path)
+    if err is not None:
+        return False, err
+    if not stored_hash or stored_hash in ("!", "*", "!!", "!*"):
+        return False, "La cuenta root no tiene una contraseña local habilitada."
+
+    try:
+        ok = _crypt_verify(password, stored_hash)
+    except OSError as exc:
+        return False, f"No se pudo inicializar libcrypt para verificar la contraseña: {exc}"
+
+    if not ok:
+        return False, "La contraseña de administración (root) es incorrecta."
+    return True, None
+
+
+def change_root_password(
+    current_password: str,
+    new_password: str,
+    *,
+    shadow_path: Path = Path("/etc/shadow"),
+    chpasswd_cmd: Sequence[str] = ("/usr/sbin/chpasswd",),
+    audit_log_path: str | Path = DEFAULT_AUDIT_LOG_PATH,
+) -> tuple[bool, str | None]:
+    """Cambia la contraseña del usuario `root` mediante `chpasswd` (siempre por stdin, nunca en argv)."""
+    if not new_password or len(new_password) < MIN_ROOT_PASSWORD_LENGTH:
+        return False, f"La nueva contraseña debe tener al menos {MIN_ROOT_PASSWORD_LENGTH} caracteres."
+    if any(ch in new_password for ch in ("\x00", "\n", "\r")):
+        return False, "La nueva contraseña no puede contener saltos de línea ni caracteres nulos."
+
+    ok, err = verify_root_password(current_password, shadow_path=shadow_path)
+    if not ok:
+        return False, err
+
+    try:
+        proc = subprocess.run(
+            list(chpasswd_cmd),
+            input=f"root:{new_password}\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        return False, f"No se pudo ejecutar chpasswd: {exc}"
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "Error desconocido").strip()
+        return False, f"No se pudo actualizar la contraseña de root: {detail}"
+
+    _append_audit_log(Path(audit_log_path), "Contraseña de administración (root) actualizada desde LockSuite.")
+    return True, None
 
 
 def test_domain_against_list(domain_or_url: str, entries: Iterable[str]) -> tuple[bool, str | None]:

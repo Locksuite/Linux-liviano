@@ -29,13 +29,22 @@ import whitelist_presets  # noqa: E402
 
 
 class TestWhitelistPresets(unittest.TestCase):
-    def test_catalog_structure_and_25_services(self) -> None:
-        self.assertEqual(len(whitelist_presets.SERVICE_PRESETS), 25)
+    def test_catalog_structure_and_26_services(self) -> None:
+        self.assertEqual(len(whitelist_presets.SERVICE_PRESETS), 26)
+        ids = {p.id for p in whitelist_presets.SERVICE_PRESETS}
+        self.assertIn("emess", ids)
         enabled_default = [p.id for p in whitelist_presets.SERVICE_PRESETS if p.enabled_by_default]
         self.assertEqual(
             set(enabled_default),
             {"gmail", "google-chat", "google-drive", "google-photos", "prog", "mitmachim", "mercadopago"},
         )
+        for chat_dom in (
+            "chat.usercontent.google.com",
+            "drive-thirdparty.googleusercontent.com",
+            "lh*.google.com",
+            "video-downloads.googleusercontent.com",
+        ):
+            self.assertIn(chat_dom, whitelist_presets.CHAT_DOMAINS)
         for svc in whitelist_presets.SERVICE_PRESETS:
             with self.subTest(service=svc.id):
                 self.assertTrue(svc.title)
@@ -57,6 +66,12 @@ class TestWhitelistPresets(unittest.TestCase):
             "us-central1-aiplatform.googleapis.com",
             "example-com.translate.goog",
             "play.mercadolibre.com.ar",
+            "www.youtube.com",
+            "youtu.be",
+            "rr1.googlevideo.com",
+            "encrypted-tbn0.gstatic.com",
+            "tenor.googleapis.com",
+            "firebasestorage.googleapis.com",
         ):
             with self.subTest(blocked_host=blocked_host):
                 self.assertFalse(cfg.is_allowed(blocked_host))
@@ -67,7 +82,10 @@ class TestWhitelistPresets(unittest.TestCase):
             "drive.google.com",
             "docs.google.com",
             "photos.google.com",
+            "chat.usercontent.google.com",
             "lh3.googleusercontent.com",
+            "accounts.youtube.com",
+            "www.gstatic.com",
             "www.prog.co.il",
             "mitmachim.top",
             "www.mercadopago.com.ar",
@@ -82,7 +100,7 @@ class TestWhitelistPresets(unittest.TestCase):
 
     def test_explain_blocked_notes_and_ocsp_heuristic(self) -> None:
         self.assertIn("Bloqueo fijo", whitelist_presets.explain_blocked("www.google.com") or "")
-        self.assertIn("YouTube", whitelist_presets.explain_blocked("www.youtube.com") or "")
+        self.assertIn("Bloqueo fijo", whitelist_presets.explain_blocked("www.youtube.com") or "")
         self.assertIn("Mercado Libre", whitelist_presets.explain_blocked("www.mercadolibre.com.ar") or "")
         self.assertIn("OCSP/CRL", whitelist_presets.explain_blocked("ocsp2.afip.gob.ar") or "")
         self.assertIsNone(whitelist_presets.explain_blocked("desconocido-sitio.org"))
@@ -369,6 +387,178 @@ sys.exit(0)
             reloaded = whitelist_core.load_config(cfg_path)
             self.assertFalse(whitelist_core.find_pack(reloaded, "hebrewbooks").enabled)
             self.assertNotIn("hebrewbooks.org", (wl_dir / "domains.txt").read_text(encoding="utf-8"))
+
+    def test_add_blocked_domain_and_reserved_names(self) -> None:
+        cfg = whitelist_core.default_config()
+        reserved = {n.lower() for n in whitelist_core.reserved_pack_names(cfg)}
+        self.assertIn("gmail", reserved)
+        self.assertIn(whitelist_presets.CUSTOM_BLOCKED_PACK_NAME.lower(), reserved)
+
+        pack, added = whitelist_core.add_blocked_domain(cfg, "sitio-bloqueado.example")
+        self.assertTrue(added)
+        self.assertTrue(pack.blocks)
+        self.assertFalse(pack.built_in)
+        self.assertFalse(cfg.is_allowed("www.sitio-bloqueado.example"))
+        self.assertTrue(cfg.is_hard_blocked("www.sitio-bloqueado.example"))
+
+        _, added_dup = whitelist_core.add_blocked_domain(cfg, "sitio-bloqueado.example")
+        self.assertFalse(added_dup)
+
+    def test_backup_txt_roundtrip_and_windows_compat(self) -> None:
+        cfg = whitelist_core.default_config()
+        whitelist_core.toggle_pack(cfg, "emess", True)
+        whitelist_core.toggle_pack(cfg, "sefaria", True)
+        whitelist_core.add_domain_to_pack(cfg, "mi-escuela.edu.ar", pack_name="Colegio")
+        whitelist_core.add_blocked_domain(cfg, "distraccion.example")
+        whitelist_core.remove_domain_from_config(cfg, "contacts.google.com", pack_key="gmail")
+
+        exported = whitelist_core.export_domains_backup_txt(cfg)
+        self.assertIn("[PAQUETES_PERMITIDOS_ACTIVOS]", exported)
+        self.assertIn("[DOMINIOS_PROHIBIDOS]", exported)
+        self.assertIn("emess | Emess (אמס)", exported)
+        self.assertIn("distraccion.example", exported)
+
+        imp = whitelist_core.import_domains_backup_txt(exported)
+        self.assertTrue(imp["success"])
+        self.assertTrue(imp["is_full_backup"])
+        rcfg = imp["config"]
+        self.assertTrue(whitelist_core.find_pack(rcfg, "emess").enabled)
+        self.assertTrue(whitelist_core.find_pack(rcfg, "sefaria").enabled)
+        self.assertTrue(rcfg.is_allowed("www.mi-escuela.edu.ar"))
+        self.assertTrue(rcfg.is_hard_blocked("distraccion.example"))
+        self.assertNotIn("contacts.google.com", whitelist_core.find_pack(rcfg, "gmail").domains)
+
+        # Backup estilo Windows con [OPCIONES] que Linux debe ignorar limpiamente
+        win_txt = "\n".join(
+            [
+                "[OPCIONES]",
+                "AllowLocalNetwork=true",
+                "EnabledExtensions=ublock-origin-lite",
+                "[PAQUETES_PERMITIDOS_ACTIVOS]",
+                "gmail | Gmail",
+                "emess | Emess (אמס)",
+                "[PAQUETES_PERMITIDOS_DESACTIVADOS]",
+                "prog | prog.co.il",
+                "[DOMINIOS_PROHIBIDOS]",
+                "www.google.com",
+                "Bloqueados personalizados | red-social.example | ACTIVO",
+            ]
+        )
+        imp_win = whitelist_core.import_domains_backup_txt(win_txt)
+        self.assertTrue(imp_win["success"])
+        wcfg = imp_win["config"]
+        self.assertTrue(whitelist_core.find_pack(wcfg, "emess").enabled)
+        self.assertFalse(whitelist_core.find_pack(wcfg, "prog").enabled)
+        self.assertTrue(wcfg.is_hard_blocked("www.red-social.example"))
+
+        # Lista simple [PERMITIDOS] / [PROHIBIDOS]
+        simple_txt = "[PERMITIDOS]\nwikipedia.org\n[PROHIBIDOS]\nmalo.example\n"
+        imp_simple = whitelist_core.import_domains_backup_txt(simple_txt, current_config=cfg)
+        self.assertTrue(imp_simple["success"])
+        self.assertFalse(imp_simple["is_full_backup"])
+        self.assertTrue(imp_simple["config"].is_allowed("es.wikipedia.org"))
+        self.assertTrue(imp_simple["config"].is_hard_blocked("malo.example"))
+
+    def test_root_password_verify_and_change_mocked(self) -> None:
+        import ctypes
+
+        libcrypt = ctypes.CDLL("libcrypt.so.1")
+        libcrypt.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        libcrypt.crypt.restype = ctypes.c_char_p
+        hashed = libcrypt.crypt(b"ClaveInicial123", b"$y$j9T$abcdefghijklmnop$").decode("ascii")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            shadow = tdir / "shadow"
+            shadow.write_text(f"root:{hashed}:19000:0:99999:7:::\n", encoding="utf-8")
+            audit_log = tdir / "audit.log"
+            captured = tdir / "chpasswd_in.txt"
+            fake_chpasswd = tdir / "fake_chpasswd.py"
+            fake_chpasswd.write_text(
+                f"import sys\nfrom pathlib import Path\nPath({str(captured)!r}).write_text(sys.stdin.read(), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+
+            ok, err = whitelist_core.verify_root_password("ClaveInicial123", shadow_path=shadow)
+            self.assertTrue(ok, msg=err)
+            bad_ok, _ = whitelist_core.verify_root_password("incorrecta", shadow_path=shadow)
+            self.assertFalse(bad_ok)
+
+            short_ok, _ = whitelist_core.change_root_password(
+                "ClaveInicial123", "123", shadow_path=shadow, chpasswd_cmd=(sys.executable, str(fake_chpasswd)), audit_log_path=audit_log
+            )
+            self.assertFalse(short_ok)
+
+            wrong_ok, _ = whitelist_core.change_root_password(
+                "malaclave", "NuevaClave456", shadow_path=shadow, chpasswd_cmd=(sys.executable, str(fake_chpasswd)), audit_log_path=audit_log
+            )
+            self.assertFalse(wrong_ok)
+
+            chg_ok, chg_err = whitelist_core.change_root_password(
+                "ClaveInicial123",
+                "NuevaClave456",
+                shadow_path=shadow,
+                chpasswd_cmd=(sys.executable, str(fake_chpasswd)),
+                audit_log_path=audit_log,
+            )
+            self.assertTrue(chg_ok, msg=chg_err)
+            self.assertEqual(captured.read_text(encoding="utf-8"), "root:NuevaClave456\n")
+            audit_txt = audit_log.read_text(encoding="utf-8")
+            self.assertIn("actualizada", audit_txt)
+            self.assertNotIn("NuevaClave456", audit_txt)
+            self.assertNotIn("ClaveInicial123", audit_txt)
+
+    def test_whitelist_manager_m3_ui_smoke(self) -> None:
+        import tkinter as tk
+
+        try:
+            probe = tk.Tk()
+            probe.destroy()
+        except tk.TclError:
+            self.skipTest("Sin entorno gráfico disponible para Tk.")
+
+        smoke = """
+import sys, tkinter as tk
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import whitelist_manager as wm
+
+root = tk.Tk()
+app = wm.WhitelistManagerApp(
+    root=root,
+    config_path=Path('/tmp/nonexistent_locksuite_cfg.json'),
+    access_log_path=Path('/tmp/nonexistent_squid_access.log'),
+    demo_mode=True,
+    explicit_demo=True,
+)
+root.update()
+assert app.current_view == 'Aplicaciones'
+app.switch_view('Ayuda')
+root.update()
+app._on_open_settings()
+root.update()
+assert app.current_view == 'Admin'
+for tab in ('Lista', 'Recientes', 'Respaldo', 'Sistema'):
+    app.switch_admin_tab(tab)
+    root.update()
+app.open_add_domain_dialog
+dlg_add = wm._AddDomainDialog(root, ['Personalizados'], ['Gmail'], default_block=True)
+root.update()
+dlg_add.destroy()
+dlg_pw = wm._ChangeRootPasswordDialog(root, demo_mode=True)
+root.update()
+dlg_pw.destroy()
+app._on_lock_admin()
+assert app.current_view == 'Aplicaciones'
+root.destroy()
+"""
+        proc = subprocess.run(
+            [sys.executable, "-c", smoke, str(REPO_ROOT / "panel-whitelist")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
 
 class TestEstadoSistema(unittest.TestCase):

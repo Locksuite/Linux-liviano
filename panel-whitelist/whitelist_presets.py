@@ -26,6 +26,7 @@ class PresetDefinition:
 
 
 CUSTOM_PACK_NAME = "Personalizados"
+CUSTOM_BLOCKED_PACK_NAME = "Bloqueados personalizados"
 
 ID_SYSTEM = "system"
 ID_KOSHER_BLOCK = "kosher-block"
@@ -55,6 +56,7 @@ ID_PROG = "prog"
 ID_MITMACHIM = "mitmachim"
 ID_KORE = "kore"
 ID_JDN = "jdn"
+ID_EMESS = "emess"
 ID_MERCADOPAGO = "mercadopago"
 ID_ARCA = "arca"
 ID_MI_ARGENTINA = "mi-argentina"
@@ -202,9 +204,13 @@ CHAT_DOMAINS = _combine(
     GOOGLE_CORE,
     (
         "chat.google.com",
+        "chat.usercontent.google.com",
         "client-channel.google.com",
         "contacts.google.com",
         "ci*.googleusercontent.com",
+        "drive-thirdparty.googleusercontent.com",
+        "lh*.google.com",
+        "video-downloads.googleusercontent.com",
     ),
 )
 
@@ -384,6 +390,28 @@ KOSHER_BLOCK_DOMAINS: tuple[str, ...] = (
     "alkalimakersuite-pa.clients6.google.com",
     "appsgenaiserver-pa.clients6.google.com",
     "ogads-pa.clients6.google.com",
+    # Defensa en profundidad: YouTube, storage público, GIFs y miniaturas de búsqueda
+    # (sin bloquear accounts.youtube.com, ssl.gstatic.com, www.gstatic.com ni fonts.gstatic.com)
+    "youtubei.googleapis.com",
+    "youtube.googleapis.com",
+    "firebasestorage.googleapis.com",
+    "tenor.googleapis.com",
+    "encrypted-tbn*.gstatic.com",
+    "t0.gstatic.com",
+    "t1.gstatic.com",
+    "t2.gstatic.com",
+    "t3.gstatic.com",
+    "play-lh.googleusercontent.com",
+    "yt3.googleusercontent.com",
+    "blogger.googleusercontent.com",
+    "=youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "googlevideo.com",
+    "i.ytimg.com",
+    "yt3.ggpht.com",
+    "youtube-nocookie.com",
 )
 
 PROG_DOMAINS: tuple[str, ...] = (
@@ -474,6 +502,16 @@ JDN_DOMAINS: tuple[str, ...] = (
     "=jdn.co.il",
     "www.jdn.co.il",
     "cdn.jsdelivr.net",
+    "challenges.cloudflare.com",
+)
+
+EMESS_DOMAINS: tuple[str, ...] = (
+    "=emess.co.il",
+    "www.emess.co.il",
+    "media.emess.co.il",
+    "media.kcm.fm",
+    "live.kcm.fm",
+    "=kcm.fm",
     "challenges.cloudflare.com",
 )
 
@@ -583,6 +621,7 @@ CATALOG: tuple[PresetDefinition, ...] = (
         description="Mensajes y espacios de Google Chat (chat.google.com).",
         notice=(
             "Sin GIFs animados (Tenor) ni videollamadas (Meet). "
+            "Si un video no reproduce en vista previa por usar el reproductor de YouTube, se puede descargar directo. "
             "El chat dentro de Gmail necesita también el botón de Gmail."
         ),
         open_url="https://chat.google.com/u/0/",
@@ -866,6 +905,19 @@ CATALOG: tuple[PresetDefinition, ...] = (
         open_url="https://www.jdn.co.il/",
     ),
     PresetDefinition(
+        id=ID_EMESS,
+        name="Emess (אמס)",
+        domains=EMESS_DOMAINS,
+        enabled_by_default=False,
+        enabled_on_upgrade=False,
+        is_service=True,
+        title="אמס — Emess",
+        icon="📻",
+        description="Portal haredí de noticias, radio en vivo y videos Emess / Kol Jai (emess.co.il).",
+        notice="Sin redes de publicidad (Clicka/Adswizz), estadísticas (Clarity/Cloudflare Insights) ni incrustados de YouTube o redes sociales.",
+        open_url="https://www.emess.co.il/",
+    ),
+    PresetDefinition(
         id=ID_WEB_COMMONS,
         name="Recursos web comunes (fuentes y librerías)",
         domains=WEB_COMMONS_DOMAINS,
@@ -953,14 +1005,69 @@ CATALOG: tuple[PresetDefinition, ...] = (
 CATALOG_BY_ID: dict[str, PresetDefinition] = {p.id: p for p in CATALOG}
 SERVICE_PRESETS: tuple[PresetDefinition, ...] = tuple(p for p in CATALOG if p.is_service)
 
-KOSHER_PROBE_HOSTS: tuple[str, ...] = (
-    "google.com",
-    "www.google.com",
-    "gemini.google.com",
-    "www.google.com.ar",
-    "www.google.co.il",
-    "appsgenaiserver-pa.clients6.google.com",
+_BROAD_KOSHER_FORBIDDEN_PROBES: tuple[str, ...] = (
+    "googleapis.com",
+    "gstatic.com",
+    "googleusercontent.com",
+    "youtube.com",
+    "youtu.be",
+    "googlevideo.com",
+    "rr1.googlevideo.com",
+    "encrypted-tbn0.gstatic.com",
+    "youtubei.googleapis.com",
+    "play-lh.googleusercontent.com",
+    "translate.goog",
+    "example-com.translate.goog",
+    "play.google.com",
+    "aistudio.google.com",
+    "notebooklm.google.com",
 )
+
+
+def _to_concrete_probe_host(pattern: str) -> str | None:
+    p = pattern.strip().lower().rstrip(".")
+    if not p:
+        return None
+    if p.startswith("="):
+        p = p[1:]
+    elif p.startswith("*."):
+        p = "probe." + p[2:]
+    elif p.startswith("."):
+        p = p[1:]
+    if "*" in p:
+        p = p.replace("*", "0")
+    return p or None
+
+
+def _build_kosher_probe_hosts() -> tuple[str, ...]:
+    seen: set[str] = set()
+    items: list[str] = []
+
+    def _add(host: str | None) -> None:
+        if not host:
+            return
+        h = host.strip().lower().rstrip(".")
+        if h and h not in seen:
+            seen.add(h)
+            items.append(h)
+
+    for base in (
+        "google.com",
+        "www.google.com",
+        "gemini.google.com",
+        "www.google.com.ar",
+        "www.google.co.il",
+        "appsgenaiserver-pa.clients6.google.com",
+    ):
+        _add(base)
+    for pat in KOSHER_BLOCK_DOMAINS:
+        _add(_to_concrete_probe_host(pat))
+    for broad in _BROAD_KOSHER_FORBIDDEN_PROBES:
+        _add(broad)
+    return tuple(items)
+
+
+KOSHER_PROBE_HOSTS: tuple[str, ...] = _build_kosher_probe_hosts()
 
 BLOCKED_NOTES: tuple[tuple[str, str], ...] = (
     ("play.google.com", "Google Play (tienda) y estadísticas de uso: no hace falta para Gmail, Drive, Chat ni Fotos."),
