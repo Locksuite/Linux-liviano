@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +22,7 @@ for _cand_dir in (TOOLS_DIR, LIB_DIR):
         sys.path.insert(0, str(_cand_dir))
 
 import asistente_core  # noqa: E402
+import asistente_kb  # noqa: E402
 import ui_theme  # noqa: E402
 
 
@@ -64,7 +67,6 @@ def draw_gemini_spark(canvas: tk.Canvas, size: int = 34) -> None:
     ]
     canvas.create_polygon(pts_inner, fill="#C084FC", outline="", smooth=True)
 
-    # Pequeño destello lateral
     sx = size * 0.80
     sy = size * 0.22
     sr = size * 0.09
@@ -126,19 +128,33 @@ def _run_safe_command(cmd: list[str], alts: list[list[str]] | None = None) -> tu
     return False, f"No se encontró '{first_name}' en este entorno."
 
 
+def _truncate_summary(text: str, max_lines: int = 5, max_chars: int = 380) -> str:
+    """Limita la altura visual de resúmenes largos para preservar espacio del Listbox en 1024x600."""
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    if len(lines) > max_lines:
+        lines = [*lines[:max_lines], "…"]
+    joined = "\n".join(lines)
+    if len(joined) > max_chars:
+        joined = joined[: max_chars - 1].rstrip() + "…"
+    return joined
+
+
 class AssistantWindow:
     def __init__(self, initial_query: str = "") -> None:
         self.assistant = asistente_core.LocalAssistant()
         self.current_result: asistente_core.AssistantResult | None = None
         self._busy = False
         self._closed = False
+        self._hist_pos: int | None = None
+        self._hist_draft = ""
+        self._current_suggestion = ""
+        self._suppress_trace = False
 
         self.root = tk.Tk()
         self.root.title("Asistente Local Offline (Win + A)")
         ui_theme.fit_window(self.root, 760, 540, min_w=620, min_h=470)
         self.root.configure(bg=BG_PAGE)
 
-        # Cargar ícono de ventana si existe SVG/PNG compatible o fallback silencioso
         svg_path = Path("/usr/share/icons/hicolor/scalable/apps/asistente-local.svg")
         if not svg_path.exists():
             svg_path = TOOLS_DIR / "asistente-local.svg"
@@ -158,10 +174,12 @@ class AssistantWindow:
 
         self._build_ui()
         self.root.bind("<Escape>", lambda _e: self.close())
+        self.root.bind("<Control-l>", self._focus_select_entry)
+        self.root.bind("<Control-L>", self._focus_select_entry)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         if initial_query:
-            self.query_var.set(initial_query)
+            self._set_entry_text(initial_query)
             self.run_query()
         else:
             self._render_result(self.assistant.handle(""))
@@ -189,7 +207,7 @@ class AssistantWindow:
         ).pack(fill=tk.X)
         tk.Label(
             title_box,
-            text="0 MB en reposo • Busca archivos, ordena Descargas y ayuda offline",
+            text="0 MB en reposo • Busca, ordena, calcula, consulta LockSuite y Zmanim offline",
             fg="#94A3B8",
             bg=BG_DARK,
             font=("Sans", 8),
@@ -214,6 +232,10 @@ class AssistantWindow:
         self.entry = ttk.Entry(search_frame, textvariable=self.query_var, font=("Sans", 10))
         self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4)
         self.entry.bind("<Return>", lambda _e: self.run_query())
+        self.entry.bind("<Up>", self._on_history_up)
+        self.entry.bind("<Down>", self._on_history_down)
+        self.entry.bind("<Tab>", self._on_accept_suggestion)
+        self.query_var.trace_add("write", self._on_query_changed)
 
         self.ask_btn = ui_theme.make_button(search_frame, "Consultar", self.run_query, variant="primary", padx=12, pady=5, font_size=9)
         self.ask_btn.pack(side=tk.LEFT, padx=(8, 0))
@@ -225,7 +247,7 @@ class AssistantWindow:
             ("Ordenar Descargas", "ordenar descargas"),
             ("Archivos pesados", "archivos mas pesados"),
             ("Modo Oscuro", "modo oscuro"),
-            ("Modo Claro", "modo claro"),
+            ("Fecha Hebrea / Zmanim", "que fecha hebrea es hoy"),
             ("¿Por qué está lenta?", "por que esta lenta la pc"),
             ("Limpiar caché", "limpiar temporales"),
             ("Atajos Windows", "ver atajos"),
@@ -304,15 +326,18 @@ class AssistantWindow:
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.listbox.bind("<Double-Button-1>", self._on_item_double_click)
         self.listbox.bind("<Return>", self._on_item_double_click)
+        self.listbox.bind("<Button-3>", self._on_item_right_click)
 
-        # Barra dinámica de botones de acción
+        self._ctx_menu = tk.Menu(self.root, tearoff=0)
+
+        # Barra dinámica de botones de acción (máx 6 botones = 2 filas de 3)
         self.actions_frame = tk.Frame(card, bg=BG_CARD)
-        self.actions_frame.pack(fill=tk.X, pady=(10, 0))
+        self.actions_frame.pack(fill=tk.X, pady=(8, 0))
 
         # Pie de estado
         footer = tk.Frame(self.root, bg=BG_PAGE, padx=14, pady=6)
         footer.pack(fill=tk.X)
-        self.status_var = tk.StringVar(value="Listo. Escribí una pregunta o elegí una acción rápida (Esc para salir).")
+        self.status_var = tk.StringVar(value="Listo • Tab autocompleta, ↑/↓ historial, Ctrl+L escribir, Esc salir.")
         tk.Label(
             footer,
             textvariable=self.status_var,
@@ -320,16 +345,90 @@ class AssistantWindow:
             fg=TEXT_MUTED,
             font=("Sans", 8),
             anchor="w",
-        ).pack(side=tk.LEFT)
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    def _set_entry_text(self, text: str) -> None:
+        self._suppress_trace = True
+        try:
+            self.query_var.set(text)
+            self.entry.icursor(tk.END)
+        finally:
+            self._suppress_trace = False
+
+    def _focus_select_entry(self, _event: Any = None) -> str:
+        self.entry.focus_set()
+        self.entry.selection_range(0, tk.END)
+        return "break"
+
+    def _on_query_changed(self, *_args: Any) -> None:
+        if self._suppress_trace or self._busy:
+            return
+        typed = asistente_core.normalize_text(self.query_var.get())
+        if len(typed) < 2:
+            self._current_suggestion = ""
+            return
+        history: list[str] = self.assistant.context.get("history") or []
+        pool = [*reversed(history), *asistente_kb.SUGGESTED_COMMANDS]
+        best = ""
+        for cand in pool:
+            cn = asistente_core.normalize_text(cand)
+            if cn != typed and cn.startswith(typed):
+                best = cand
+                break
+        if not best:
+            for cand in pool:
+                cn = asistente_core.normalize_text(cand)
+                if cn != typed and typed in cn:
+                    best = cand
+                    break
+        self._current_suggestion = best
+        if best:
+            self.status_var.set(f"Sugerencia (Tab): {best}")
+
+    def _on_accept_suggestion(self, _event: Any = None) -> str | None:
+        if self._current_suggestion:
+            self._set_entry_text(self._current_suggestion)
+            self.status_var.set(f"Autocompletado: {self._current_suggestion} (Enter para consultar).")
+            self._current_suggestion = ""
+            return "break"
+        return None
+
+    def _on_history_up(self, _event: Any = None) -> str:
+        hist: list[str] = self.assistant.context.get("history") or []
+        if not hist:
+            return "break"
+        if self._hist_pos is None:
+            self._hist_draft = self.query_var.get()
+            self._hist_pos = len(hist) - 1
+        elif self._hist_pos > 0:
+            self._hist_pos -= 1
+        self._set_entry_text(hist[self._hist_pos])
+        return "break"
+
+    def _on_history_down(self, _event: Any = None) -> str:
+        hist: list[str] = self.assistant.context.get("history") or []
+        if self._hist_pos is None:
+            return "break"
+        if self._hist_pos < len(hist) - 1:
+            self._hist_pos += 1
+            self._set_entry_text(hist[self._hist_pos])
+        else:
+            self._hist_pos = None
+            self._set_entry_text(self._hist_draft)
+        return "break"
 
     def _trigger_chip(self, query: str) -> None:
-        self.query_var.set(query)
+        self._hist_pos = None
+        self._current_suggestion = ""
+        self._set_entry_text(query)
         self.run_query()
 
     def run_query(self) -> None:
         if self._busy:
             return
         query = self.query_var.get().strip()
+        self._hist_pos = None
+        self._current_suggestion = ""
         self._busy = True
         self.status_var.set("Procesando localmente...")
         self.ask_btn.configure(state=tk.DISABLED)
@@ -364,12 +463,12 @@ class AssistantWindow:
         self._busy = False
         self.ask_btn.configure(state=tk.NORMAL)
         self._render_result(res)
-        self.status_var.set("Listo • Doble clic en un ítem para abrirlo (Esc para cerrar).")
+        self.status_var.set("Listo • Doble clic abre/copia • Clic derecho más opciones (Esc cerrar).")
 
     def _render_result(self, res: asistente_core.AssistantResult) -> None:
         self.current_result = res
         self.res_title_var.set(res.title)
-        self.res_summary.configure(text=res.summary)
+        self.res_summary.configure(text=_truncate_summary(res.summary))
 
         self.listbox.delete(0, tk.END)
         for item in res.items:
@@ -380,10 +479,11 @@ class AssistantWindow:
         for w in self.actions_frame.winfo_children():
             w.destroy()
 
-        if res.actions:
+        visible_actions = list(res.actions[:6])
+        if visible_actions:
             row_frame = tk.Frame(self.actions_frame, bg=BG_CARD)
             row_frame.pack(fill=tk.X)
-            for idx, act in enumerate(res.actions):
+            for idx, act in enumerate(visible_actions):
                 if idx > 0 and idx % 3 == 0:
                     row_frame = tk.Frame(self.actions_frame, bg=BG_CARD)
                     row_frame.pack(fill=tk.X, pady=(6, 0))
@@ -393,28 +493,93 @@ class AssistantWindow:
                     act.label,
                     lambda a=act: self._execute_action(a),
                     variant=variant,
-                    padx=12,
+                    padx=8,
                     pady=5,
                     font_size=8,
                 )
                 btn.pack(side=tk.LEFT, padx=(0, 6))
 
-    def _on_item_double_click(self, _event: Any = None) -> None:
+    def _selected_item(self) -> dict[str, Any] | None:
         if not self.current_result:
-            return
+            return None
         sel = self.listbox.curselection()
         if not sel:
-            return
+            return None
         idx = sel[0]
         if idx >= len(self.current_result.items):
+            return None
+        return self.current_result.items[idx]
+
+    def _on_item_double_click(self, _event: Any = None) -> None:
+        item = self._selected_item()
+        if not item:
             return
-        item = self.current_result.items[idx]
         kind = item.get("action_kind", "")
         payload = item.get("action_payload", {})
         if kind:
             self._execute_action(asistente_core.ActionButton(item.get("title", ""), kind, payload))
         elif item.get("path"):
             _open_with_desktop(str(item["path"]))
+        else:
+            txt = str(item.get("title", ""))
+            sub = str(item.get("subtitle", ""))
+            copy_val = f"{txt} — {sub}" if sub else txt
+            _copy_clipboard(copy_val, self.root)
+            self.status_var.set("Texto copiado al portapapeles.")
+
+    def _on_item_right_click(self, event: tk.Event) -> None:
+        if not self.current_result or not self.current_result.items:
+            return
+        idx = self.listbox.nearest(event.y)
+        if idx < 0 or idx >= len(self.current_result.items):
+            return
+        self.listbox.selection_clear(0, tk.END)
+        self.listbox.selection_set(idx)
+        item = self.current_result.items[idx]
+
+        self._ctx_menu.delete(0, tk.END)
+        kind = item.get("action_kind", "")
+        path_s = str(item.get("path", ""))
+        if kind or path_s:
+            self._ctx_menu.add_command(label="Abrir / Ejecutar", command=self._on_item_double_click)
+        copy_val = str(item.get("title", "")) + (f" — {item.get('subtitle')}" if item.get("subtitle") else "")
+        self._ctx_menu.add_command(
+            label="Copiar texto",
+            command=lambda t=copy_val: (_copy_clipboard(t, self.root), self.status_var.set("Texto copiado.")),
+        )
+        if path_s:
+            self._ctx_menu.add_command(
+                label="Copiar ruta",
+                command=lambda p=path_s: (_copy_clipboard(p, self.root), self.status_var.set(f"Ruta copiada: {p}")),
+            )
+            if Path(path_s).suffix.lower() in asistente_core.SUMMARIZABLE_EXTS:
+                self._ctx_menu.add_command(
+                    label="Resumir archivo",
+                    command=lambda p=path_s: self._execute_action(
+                        asistente_core.ActionButton("Resumir", "summarize_path", {"path": p})
+                    ),
+                )
+        try:
+            self._ctx_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self._ctx_menu.grab_release()
+
+    def _summarize_path_async(self, path_obj: Path) -> None:
+        if self._busy:
+            return
+        self._busy = True
+        self.status_var.set(f"Resumiendo {path_obj.name}...")
+        self.ask_btn.configure(state=tk.DISABLED)
+
+        def worker() -> None:
+            res = asistente_core.summarize_document_file(path_obj)
+            if not self._closed:
+                try:
+                    self.root.after(0, lambda: self._finish_query(res))
+                except (tk.TclError, RuntimeError):
+                    pass
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _execute_action(self, act: asistente_core.ActionButton) -> None:
         kind = act.kind
@@ -427,7 +592,7 @@ class AssistantWindow:
         if kind == "copy_text":
             txt = str(payload.get("text", ""))
             _copy_clipboard(txt, self.root)
-            self.status_var.set(f"Copiado al portapapeles: {txt}")
+            self.status_var.set(f"Copiado al portapapeles: {txt[:80]}")
             return
 
         if kind in ("open_path", "open_folder"):
@@ -497,6 +662,21 @@ class AssistantWindow:
             self._render_result(asistente_core.AssistantResult(title="Limpieza completada", summary=msg, intent="clean_done"))
             return
 
+        if kind == "delete_note":
+            idx = int(payload.get("index", 0))
+            if idx < 1:
+                return
+            if not messagebox.askyesno(
+                "Confirmar borrado de nota",
+                f"¿Eliminar la nota rápida #{idx}?",
+                parent=self.root,
+            ):
+                return
+            _ok, msg = asistente_core.delete_quick_note(idx)
+            self.status_var.set(msg)
+            self._trigger_chip("ver mis notas")
+            return
+
         if kind == "set_theme":
             _ok, msg = asistente_core.apply_xfce_theme(bool(payload.get("dark", True)))
             self.status_var.set(msg)
@@ -521,6 +701,12 @@ class AssistantWindow:
             self.res_summary.configure(text=f"✓ {msg}")
             return
 
+        if kind == "set_keyboard_layout":
+            _ok, msg = asistente_core.apply_keyboard_layout(str(payload.get("layout", "latam")))
+            self.status_var.set(msg)
+            self.res_summary.configure(text=f"✓ {msg}")
+            return
+
         if kind == "hardware_action":
             _ok, msg = asistente_core.apply_hardware_action(
                 str(payload.get("action", "")),
@@ -530,17 +716,90 @@ class AssistantWindow:
             self.res_summary.configure(text=f"✓ {msg}")
             return
 
+        if kind == "session_action":
+            action = str(payload.get("action", ""))
+            labels = {
+                "lock": ("Bloquear pantalla", ["light-locker-command", "-l"]),
+                "suspend": ("Suspender la PC", ["xfce4-session-logout", "--suspend"]),
+                "logout_dialog": ("Abrir menú Apagar / Reiniciar", ["xfce4-session-logout"]),
+                "xkill": ("Cerrar una ventana trabada (clic en la ventana)", ["xkill"]),
+            }
+            if action not in labels:
+                return
+            desc, cmd = labels[action]
+            if not messagebox.askyesno("Confirmar acción", f"¿{desc} ahora?", parent=self.root):
+                return
+            ok, msg = _run_safe_command(cmd)
+            self.status_var.set(msg if ok else f"No disponible: {cmd[0]}")
+            if not ok:
+                messagebox.showwarning("Asistente Local", msg, parent=self.root)
+            return
+
+        if kind == "start_timer":
+            try:
+                secs = int(payload.get("seconds", 0))
+            except (TypeError, ValueError):
+                return
+            if secs < 5 or secs > 86400:
+                self.status_var.set("Duración fuera de rango (5 seg a 24 h).")
+                return
+            label = str(payload.get("label", "Tiempo cumplido"))[:80]
+            if not shutil.which("sh"):
+                self.status_var.set("Shell 'sh' no disponible.")
+                return
+            subprocess.Popen(
+                [
+                    "sh",
+                    "-c",
+                    'sleep "$1" && if command -v notify-send >/dev/null 2>&1; then notify-send -u critical "Temporizador" "$2"; fi',
+                    "_",
+                    str(secs),
+                    label,
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            self.status_var.set(f"Temporizador iniciado ({secs} s): {label}")
+            self.res_summary.configure(text=f"✓ Temporizador en marcha ({secs} s). Podés cerrar esta ventana.")
+            return
+
+        if kind == "summarize_path":
+            p_str = str(payload.get("path", ""))
+            if p_str:
+                self._summarize_path_async(Path(p_str))
+            return
+
         if kind == "summarize_file":
             chosen = filedialog.askopenfilename(
-                title="Elegir documento para resumir (TXT, MD, Word/ODT o PDF)",
+                title="Elegir documento para resumir (TXT, MD, Word/Excel/PPT/ODT o PDF)",
                 initialdir=str(Path.home()),
-                filetypes=[("Documentos", "*.pdf *.docx *.odt *.epub *.txt *.md *.csv *.log"), ("Todos", "*.*")],
+                filetypes=[("Documentos", "*.pdf *.docx *.odt *.epub *.xlsx *.pptx *.txt *.md *.csv *.log"), ("Todos", "*.*")],
                 parent=self.root,
             )
             if chosen:
-                res = asistente_core.summarize_document_file(Path(chosen))
-                self._render_result(res)
-                self.status_var.set("Resumen extractivo generado sin internet.")
+                self._summarize_path_async(Path(chosen))
+            return
+
+        if kind == "open_file_for_tool":
+            tool = str(payload.get("tool", ""))
+            tab = str(payload.get("tab", ""))
+            chosen = filedialog.askopenfilename(
+                title="Elegir archivo",
+                initialdir=str(Path.home()),
+                filetypes=[("PDF y Documentos", "*.pdf *.docx *.odt *.epub *.jpg *.jpeg *.png"), ("Todos", "*.*")],
+                parent=self.root,
+            )
+            if not chosen:
+                return
+            cmd = [tool]
+            if tab:
+                cmd.extend(["--tab", tab])
+            cmd.append(chosen)
+            ok, msg = _run_safe_command(cmd)
+            self.status_var.set(msg)
+            if not ok:
+                messagebox.showwarning("Asistente Local", msg, parent=self.root)
 
     def run(self) -> int:
         self.root.mainloop()
@@ -550,12 +809,23 @@ class AssistantWindow:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Asistente Local Offline (0 MB en reposo)")
     parser.add_argument("--query", default="", help="Consulta directa en modo texto sin abrir ventana")
+    parser.add_argument("--json", action="store_true", help="Devuelve la respuesta de --query en JSON")
     parser.add_argument("--initial", default="", help="Abre la ventana con una consulta precargada")
     args = parser.parse_args(argv)
 
     if args.query:
         assistant = asistente_core.LocalAssistant()
         res = assistant.handle(args.query, execute_side_effects=False)
+        if args.json:
+            payload = {
+                "title": res.title,
+                "summary": res.summary,
+                "intent": res.intent,
+                "items": res.items,
+                "actions": [asdict(a) for a in res.actions],
+            }
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return 0
         print(f"== {res.title} ==")
         print(res.summary)
         for item in res.items:

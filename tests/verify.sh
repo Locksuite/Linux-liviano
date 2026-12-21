@@ -452,10 +452,10 @@ else
     warn "Falta /etc/mpv/mpv.conf optimizado"
 fi
 
-if [[ -f /usr/share/icons/hicolor/scalable/apps/asistente-local.svg && -f /usr/share/applications/asistente-local.desktop ]]; then
-    pass "Asistente Local instalado con ícono estilo Gemini y acceso en menú Inicio"
+if [[ -f /usr/share/icons/hicolor/scalable/apps/asistente-local.svg && -f /usr/share/applications/asistente-local.desktop && -f /usr/local/lib/linux-liviano/asistente_kb.py && -f /usr/local/lib/linux-liviano/asistente_core.py ]]; then
+    pass "Asistente Local instalado con base de conocimiento, ícono y acceso en menú Inicio"
 else
-    fail "Falta ícono o .desktop del Asistente Local"
+    fail "Falta módulo (asistente_kb/core), ícono o .desktop del Asistente Local"
 fi
 
 if dpkg-query -W -f='${Status}' softmaker-freeoffice-2024 2>/dev/null | grep -q "install ok installed"; then

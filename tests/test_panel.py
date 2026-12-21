@@ -801,6 +801,250 @@ class TestAsistenteLocal(unittest.TestCase):
         app.root.after(250, app.close)
         app.run()
 
+    def test_assistant_v2_voseo_typos_and_anti_collisions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            desc = home / "Descargas"
+            desc.mkdir()
+            (desc / "factura.pdf").write_bytes(b"%PDF")
+            a = asistente_core.LocalAssistant(home_dir=home)
+
+            # Voseo y typos
+            r_app = a.handle("abrime la calculadora")
+            self.assertEqual(r_app.intent, "open_app")
+            self.assertTrue(any("qalculate" in str(act.payload) for act in r_app.actions))
+
+            r_wifi = a.handle("wiffi apagar")
+            self.assertEqual(r_wifi.intent, "wifi_control")
+            self.assertEqual(r_wifi.actions[0].payload.get("action"), "wifi_off")
+
+            r_slow = a.handle("la compu se tildo")
+            self.assertEqual(r_slow.intent, "diagnose")
+
+            r_imp = a.handle("imprecsora no anda")
+            self.assertEqual(r_imp.intent, "kb_help")
+            self.assertIn("impresor", (r_imp.title + " " + r_imp.summary).lower())
+
+            r_pfd = a.handle("buscame pfd en descargas")
+            self.assertEqual(r_pfd.intent, "files_search")
+            self.assertEqual(len(r_pfd.items), 1)
+
+            # Regresión anti-colisiones
+            r_annot = a.handle("anotar en un pdf")
+            self.assertNotEqual(r_annot.intent, "note_add")
+            self.assertEqual(r_annot.intent, "file_tool_action")
+
+            r_usb = a.handle("memoria usb conectada")
+            self.assertNotEqual(r_usb.intent, "diagnose")
+            self.assertEqual(r_usb.intent, "drives")
+
+            r_dark_screen = a.handle("pantalla muy oscura")
+            self.assertNotEqual(r_dark_screen.intent, "theme_dark")
+            self.assertEqual(r_dark_screen.intent, "brightness")
+
+            r_txt_files = a.handle("buscar archivos de texto")
+            self.assertNotEqual(r_txt_files.intent, "text_scale")
+            self.assertEqual(r_txt_files.intent, "files_search")
+
+            r_note = a.handle("anota comprar pilas para el mouse")
+            self.assertEqual(r_note.intent, "note_add")
+
+    def test_assistant_v2_context_followups(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            desc = home / "Descargas"
+            docs = home / "Documentos"
+            desc.mkdir()
+            docs.mkdir()
+            (desc / "presupuesto_desc.pdf").write_bytes(b"%PDF")
+            (docs / "contrato_doc.pdf").write_bytes(b"%PDF")
+            (docs / "resumen_doc.txt").write_text(
+                "Debian es estable en equipos antiguos con poca memoria. "
+                "XFCE consume poca RAM y ofrece barra estilo Windows. "
+                "zRAM ayuda a mantener fluidez diaria sin bloqueos.",
+                encoding="utf-8",
+            )
+
+            a = asistente_core.LocalAssistant(home_dir=home)
+            r1 = a.handle("busca pdfs en descargas")
+            self.assertEqual(r1.intent, "files_search")
+            self.assertEqual(len(r1.items), 1)
+
+            r2 = a.handle("y en documentos")
+            self.assertEqual(r2.intent, "files_search")
+            self.assertTrue(any("contrato_doc.pdf" in it["title"] for it in r2.items))
+
+            r_pick = a.handle("abrir el 1")
+            self.assertEqual(r_pick.intent, "context_pick")
+
+            r_dup = a.handle("ahora duplicados")
+            self.assertEqual(r_dup.intent, "files_duplicates")
+
+            a.handle("busca txt en documentos")
+            r_sum_pick = a.handle("resumir el 1")
+            self.assertEqual(r_sum_pick.intent, "summarize")
+
+    def test_assistant_v2_calc_finance_units_and_dates(self) -> None:
+        a = asistente_core.LocalAssistant()
+        self.assertIn("96", a.handle("12 por 8").summary)
+        self.assertIn("125", a.handle("500 dividido 4").summary)
+        self.assertIn("12", a.handle("raiz cuadrada de 144").summary)
+        self.assertIn("20.000", a.handle("120000 en 6 cuotas").summary)
+        self.assertIn("12.100", a.handle("iva de 10000").summary)
+        self.assertIn("10.000", a.handle("sacar iva de 12100").summary)
+        self.assertIn("28.000", a.handle("descuento 20% de 35000").summary)
+        self.assertIn("25,4", a.handle("10 pulgadas a cm").summary.replace(".", ","))
+        self.assertEqual(a.handle("2 libras a kg").intent, "calc")
+        self.assertEqual(a.handle("100 km/h a m/s").intent, "calc")
+        self.assertEqual(a.handle("cuantos dias hay entre 01/01/2026 y 11/01/2026").intent, "calc")
+        self.assertIn("10 día(s)", a.handle("cuantos dias hay entre 01/01/2026 y 11/01/2026").summary)
+        self.assertEqual(a.handle("que fecha es en 10 dias").intent, "calc")
+
+    def test_assistant_v2_hebrew_and_locksuite_live(self) -> None:
+        a = asistente_core.LocalAssistant()
+        r_velas = a.handle("hora de velas")
+        self.assertEqual(r_velas.intent, "hebrew_zmanim")
+        self.assertIn("Velas", r_velas.summary)
+
+        r_zman = a.handle("zmanim hoy")
+        self.assertEqual(r_zman.intent, "hebrew_zmanim")
+        self.assertGreaterEqual(len(r_zman.items), 5)
+
+        r_pesaj = a.handle("cuando es pesaj")
+        self.assertEqual(r_pesaj.intent, "hebrew_holiday")
+        self.assertIn("Pésaj", r_pesaj.summary)
+
+        r_conv = a.handle("que fecha hebrea es 15/05/2027")
+        self.assertEqual(r_conv.intent, "hebrew_convert")
+        self.assertIn("5787", r_conv.summary)
+
+        # Lista blanca LockSuite en vivo (usando carpeta temporal de ACLs)
+        with tempfile.TemporaryDirectory() as tmp:
+            wl_dir = Path(tmp)
+            (wl_dir / "domains.txt").write_text(".sefaria.org\n", encoding="utf-8")
+            (wl_dir / "domains_regex.txt").write_text("", encoding="utf-8")
+            (wl_dir / "blocked_domains.txt").write_text(".youtube.com\n", encoding="utf-8")
+            (wl_dir / "blocked_regex.txt").write_text("", encoding="utf-8")
+
+            r_ok = asistente_core.inspect_whitelist_query("puedo entrar a sefaria.org?", whitelist_dir=wl_dir)
+            assert r_ok is not None
+            self.assertEqual(r_ok.intent, "whitelist_check")
+            self.assertIn("PERMITIDO", r_ok.summary)
+
+            r_blk = asistente_core.inspect_whitelist_query("por que se bloquea youtube.com?", whitelist_dir=wl_dir)
+            assert r_blk is not None
+            self.assertEqual(r_blk.intent, "whitelist_check")
+            self.assertIn("BLOQUEADO", r_blk.summary)
+
+            r_list = asistente_core.inspect_whitelist_query("que paginas estan permitidas", whitelist_dir=wl_dir)
+            assert r_list is not None
+            self.assertEqual(r_list.intent, "whitelist_list")
+            self.assertGreaterEqual(len(r_list.items), 20)
+
+        # Vía LocalAssistant.handle()
+        self.assertEqual(a.handle("puedo entrar a sefaria.org?").intent, "whitelist_check")
+        self.assertEqual(a.handle("esta permitido zoom?").intent, "whitelist_check")
+        self.assertEqual(a.handle("por que se bloquea youtube.com?").intent, "whitelist_check")
+
+    def test_assistant_v2_new_utilities_and_office_search(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            docs = home / "Documentos"
+            sub = docs / "Proyecto"
+            sub.mkdir(parents=True)
+
+            # .xlsx y .pptx sintéticos
+            xlsx = docs / "gastos.xlsx"
+            with zipfile.ZipFile(xlsx, "w") as zf:
+                zf.writestr("xl/sharedStrings.xml", "<sst><si><t>Honorarios Marzo</t></si></sst>")
+            pptx = docs / "charla.pptx"
+            with zipfile.ZipFile(pptx, "w") as zf:
+                zf.writestr("ppt/slides/slide1.xml", "<p:sld><a:t>Energia solar en escuelas</a:t></p:sld>")
+
+            # Archivo para búsqueda difusa y resumen por nombre
+            (sub / "presupuesto_final.txt").write_text(
+                "El presupuesto anual contempla equipos de bajo consumo. "
+                "Se prioriza mantenimiento sencillo y respaldo mensual. "
+                "Las herramientas libres permiten trabajar sin licencias costosas.",
+                encoding="utf-8",
+            )
+
+            a = asistente_core.LocalAssistant(home_dir=home)
+            self.assertGreaterEqual(len(a.kb.entries), 50)
+
+            r_xlsx = a.handle("busca donde dice honorarios en documentos")
+            self.assertEqual(r_xlsx.intent, "files_content")
+            self.assertEqual(r_xlsx.items[0]["title"], "gastos.xlsx")
+
+            r_pptx = a.handle("busca donde dice solar en documentos")
+            self.assertEqual(r_pptx.intent, "files_content")
+            self.assertEqual(r_pptx.items[0]["title"], "charla.pptx")
+
+            r_fuzzy = a.handle("busca presupesto en documentos")
+            self.assertEqual(r_fuzzy.intent, "files_search")
+            self.assertTrue(any("presupuesto_final.txt" in it["title"] for it in r_fuzzy.items))
+
+            r_sum_name = a.handle("resumir presupuesto_final")
+            self.assertEqual(r_sum_name.intent, "summarize")
+            self.assertIn("Temas:", r_sum_name.summary)
+
+            r_sizes = a.handle("carpetas mas pesadas en documentos")
+            self.assertEqual(r_sizes.intent, "folder_sizes")
+            self.assertGreaterEqual(len(r_sizes.items), 1)
+
+            r_pw = a.handle("generar contrasena segura")
+            self.assertEqual(r_pw.intent, "password_gen")
+            self.assertEqual(len(r_pw.items), 3)
+
+            r_timer = a.handle("temporizador 10 min sacar el pan")
+            self.assertEqual(r_timer.intent, "timer")
+            self.assertEqual(r_timer.actions[0].payload.get("seconds"), 600)
+
+            r_wc = a.handle("contar palabras: hola mundo linux liviano")
+            self.assertEqual(r_wc.intent, "text_tool")
+            self.assertIn("4 palabra(s)", r_wc.summary)
+
+            r_up = a.handle("pasar a mayusculas: hola mundo")
+            self.assertEqual(r_up.intent, "text_tool")
+            self.assertEqual(r_up.summary, "HOLA MUNDO")
+
+            # Notas: agregar, buscar y borrar
+            a.handle("anota revisar factura de gas")
+            a.handle("anota comprar cuaderno azul")
+            r_ns = a.handle("buscar en mis notas gas")
+            self.assertEqual(r_ns.intent, "note_list")
+            self.assertEqual(len(r_ns.items), 1)
+            ok_del, _msg = asistente_core.delete_quick_note(1, home)
+            self.assertTrue(ok_del)
+            self.assertEqual(len(asistente_core.read_quick_notes(home)), 1)
+
+            r_kbd = a.handle("teclado hebreo")
+            self.assertEqual(r_kbd.intent, "keyboard_layout")
+            self.assertEqual(r_kbd.actions[0].payload.get("layout"), "latam,il")
+
+            r_net = a.handle("diagnostico de red")
+            self.assertEqual(r_net.intent, "network_diagnose")
+            self.assertGreaterEqual(len(r_net.items), 3)
+
+            r_lock = a.handle("bloquear pantalla")
+            self.assertEqual(r_lock.intent, "power_session")
+
+            r_dir = a.handle("abrir descargas")
+            self.assertEqual(r_dir.intent, "open_app")
+            self.assertEqual(r_dir.actions[0].kind, "open_folder")
+
+            # CLI --json
+            proc = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "tools" / "asistente_local.py"), "--query", "15% de 48000", "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn('"intent": "calc"', proc.stdout)
+
     def test_config_mouse_helpers_and_assistant_intent(self) -> None:
         import config_mouse
 

@@ -100,6 +100,7 @@ EOF
     install_file "${REPO_ROOT}/tools/toggle-touchpad.desktop" /usr/share/applications/toggle-touchpad.desktop 0644
     install_file "${REPO_ROOT}/tools/config_mouse.py" /usr/local/bin/config-mouse 0755
     install_file "${REPO_ROOT}/tools/config-mouse.desktop" /usr/share/applications/config-mouse.desktop 0644
+    install_file "${REPO_ROOT}/tools/asistente_kb.py" /usr/local/lib/linux-liviano/asistente_kb.py 0644
     install_file "${REPO_ROOT}/tools/asistente_core.py" /usr/local/lib/linux-liviano/asistente_core.py 0644
     install_file "${REPO_ROOT}/tools/asistente_local.py" /usr/local/bin/asistente-local 0755
     install_file "${REPO_ROOT}/tools/asistente-local.svg" /usr/share/icons/hicolor/scalable/apps/asistente-local.svg 0644

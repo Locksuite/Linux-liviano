@@ -99,6 +99,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/probar_camara.sh",
             "tools/probar-camara.desktop",
             "tools/linux_liviano_maint.sh",
+            "tools/asistente_kb.py",
             "tools/asistente_core.py",
             "tools/asistente_local.py",
             "tools/asistente-local.svg",
@@ -335,6 +336,7 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("lxpolkit.desktop", phase02)
         self.assertIn("31-mouse.conf", phase02)
         self.assertIn("config-mouse", phase02)
+        self.assertIn("asistente_kb.py", phase02)
 
         phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
         self.assertIn("ConditionACPower=true", phase01)
