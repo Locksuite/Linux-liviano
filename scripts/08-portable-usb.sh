@@ -77,10 +77,22 @@ install_portable_packages() {
 }
 
 configure_partitions_and_fstab() {
-    sgdisk -t 1:EF02 "$TARGET_DISK" >/dev/null
-    sgdisk -t 2:EF00 "$TARGET_DISK" >/dev/null
+    local esp_part=""
+    local esp_sys="/sys/class/block/$(basename "$ESP_DEV")/partition"
+    if [[ -r "$esp_sys" ]]; then
+        esp_part="$(tr -d '[:space:]' < "$esp_sys")"
+    fi
+    [[ "$esp_part" =~ ^[0-9]+$ ]] || die "No se pudo determinar el número de partición EFI para '$ESP_DEV'."
+
+    local bios_part=""
+    bios_part="$(sgdisk -p "$TARGET_DISK" | awk '$6 == "EF02" {print $1; exit}' || true)"
+    [[ "$bios_part" =~ ^[0-9]+$ ]] || die "No se encontró partición bios_grub (EF02) en '$TARGET_DISK'. Creala antes de ejecutar Fase 8."
+    [[ "$bios_part" != "$esp_part" ]] || die "Colisión de particiones: bios_grub y ESP apuntan ambas a la partición ${esp_part}."
+
+    sgdisk -t "${bios_part}:EF02" "$TARGET_DISK" >/dev/null
+    sgdisk -t "${esp_part}:EF00" "$TARGET_DISK" >/dev/null
     parted -s "$TARGET_DISK" disk_set pmbr_boot on || true
-    log_ok "Flags GPT y PMBR boot asegurados en $TARGET_DISK (part 1 EF02 bios_grub, part 2 EF00 ESP)."
+    log_ok "Flags GPT y PMBR boot asegurados en $TARGET_DISK (part ${bios_part} EF02 bios_grub, part ${esp_part} EF00 ESP)."
 
     backup_file /etc/fstab
     local tmp_fstab

@@ -107,7 +107,7 @@ enforce_user_groups() {
         fi
     done
 
-    for grp in netdev bluetooth lp lpadmin plugdev audio video scanner saned; do
+    for grp in netdev bluetooth lp lpadmin plugdev cdrom optical audio video scanner saned; do
         if getent group "$grp" >/dev/null 2>&1; then
             usermod -aG "$grp" "$user"
         fi
@@ -129,7 +129,7 @@ main() {
         xfce4-power-manager xfce4-power-manager-plugins upower \
         network-manager network-manager-gnome \
         pipewire pipewire-pulse pipewire-alsa wireplumber pavucontrol xfce4-pulseaudio-plugin \
-        cups cups-browsed system-config-printer printer-driver-gutenprint \
+        cups system-config-printer printer-driver-gutenprint \
         printer-driver-cups-pdf sane-utils zbar-tools \
         avahi-daemon libnss-mdns \
         bluez blueman libspa-0.2-bluetooth \
@@ -151,9 +151,9 @@ main() {
         fi
     done
 
-    # Desactivar daemon saned en reposo (simple-scan usa libsane directamente bajo demanda)
+    # Desactivar daemons innecesarios en reposo (ahorra RAM y wakeups mDNS)
     if command -v systemctl >/dev/null 2>&1; then
-        systemctl disable --now saned.socket saned.service >/dev/null 2>&1 || true
+        systemctl disable --now saned.socket saned.service cups-browsed.service >/dev/null 2>&1 || true
     fi
 
     install_file "${REPO_ROOT}/tools/compartir_wifi.py" /usr/local/bin/compartir-wifi 0755

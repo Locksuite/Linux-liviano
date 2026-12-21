@@ -77,8 +77,8 @@ PYEOF
     chmod 0644 /etc/firefox/policies/policies.json
     python3 -m json.tool /etc/firefox/policies/policies.json >/dev/null
 
-    install_file "${REPO_ROOT}/config/firefox-lowram.js" /etc/firefox-esr/firefox-esr.js 0644
-    log_ok "Firefox ESR configurado en /etc/firefox/policies/policies.json"
+    install_file "${REPO_ROOT}/config/firefox-lowram.js" /usr/lib/firefox-esr/defaults/pref/99-linux-liviano.js 0644
+    log_ok "Firefox ESR configurado en /etc/firefox/policies/policies.json y /usr/lib/firefox-esr/defaults/pref/99-linux-liviano.js"
 }
 
 install_freeoffice() {
@@ -134,12 +134,20 @@ configure_desktop_integrations() {
         [[ -f /usr/share/applications/thunar.desktop ]] && cp -f /usr/share/applications/thunar.desktop "${panel_dir}/launcher-2/thunar.desktop"
         [[ -f /usr/share/applications/firefox-esr.desktop ]] && cp -f /usr/share/applications/firefox-esr.desktop "${panel_dir}/launcher-3/firefox-esr.desktop"
 
-        if [[ -n "$tm_desk" && -f "/usr/share/applications/${tm_desk}" ]]; then
-            cp -f "/usr/share/applications/${tm_desk}" "${panel_dir}/launcher-4/${tm_desk}"
+        local l4_desk="$tm_desk"
+        if [[ -z "$l4_desk" ]]; then
+            if [[ -n "$txt_desk" && -f "/usr/share/applications/${txt_desk}" ]]; then
+                l4_desk="$txt_desk"
+            elif [[ -f /usr/share/applications/geany.desktop ]]; then
+                l4_desk="geany.desktop"
+            fi
+        fi
+        if [[ -n "$l4_desk" && -f "/usr/share/applications/${l4_desk}" ]]; then
+            cp -f "/usr/share/applications/${l4_desk}" "${panel_dir}/launcher-4/${l4_desk}"
             local panel_xml
             panel_xml="$(dirname "$panel_dir")/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
-            if [[ -f "$panel_xml" && "$tm_desk" != "freeoffice-textmaker.desktop" ]]; then
-                sed -i "s/freeoffice-textmaker\\.desktop/${tm_desk}/g" "$panel_xml"
+            if [[ -f "$panel_xml" && "$l4_desk" != "freeoffice-textmaker.desktop" ]]; then
+                sed -i "s/freeoffice-textmaker\\.desktop/${l4_desk}/g" "$panel_xml"
             fi
         fi
     done
@@ -249,11 +257,26 @@ main() {
 
     local extra_pkgs=()
     for opt_pkg in 7zip-rar qpdfview-djvu-plugin tesseract-ocr-eng tesseract-ocr-heb hunspell-he \
-        ripgrep-all rmlint; do
+        ripgrep-all rmlint dosfstools eject udftools libdvdnav4; do
         if apt_pkg_available "$opt_pkg"; then
             extra_pkgs+=("$opt_pkg")
         fi
     done
+    if apt_pkg_available libdvdread8t64; then
+        extra_pkgs+=(libdvdread8t64)
+    elif apt_pkg_available libdvdread8; then
+        extra_pkgs+=(libdvdread8)
+    fi
+    if apt_pkg_available libcdio-cdda2t64; then
+        extra_pkgs+=(libcdio-cdda2t64)
+    elif apt_pkg_available libcdio-cdda2; then
+        extra_pkgs+=(libcdio-cdda2)
+    fi
+    if apt_pkg_available libcdio-paranoia2t64; then
+        extra_pkgs+=(libcdio-paranoia2t64)
+    elif apt_pkg_available libcdio-paranoia2; then
+        extra_pkgs+=(libcdio-paranoia2)
+    fi
     if apt_pkg_available mtpaint; then
         extra_pkgs+=(mtpaint)
     elif apt_pkg_available drawing; then
@@ -282,7 +305,7 @@ main() {
 
     local no_rec_pkgs=()
     for opt_pkg in pdfarranger baobab keepassxc meld gnumeric sqlitebrowser ghex xournalpp \
-        qalculate-gtk zim ocrmypdf mat2 imagemagick visidata; do
+        qalculate-gtk zim ocrmypdf mat2 imagemagick visidata xfburn; do
         if apt_pkg_available "$opt_pkg"; then
             no_rec_pkgs+=("$opt_pkg")
         fi
@@ -290,6 +313,9 @@ main() {
     if [[ "${#no_rec_pkgs[@]}" -gt 0 ]]; then
         apt_install_no_recommends "${no_rec_pkgs[@]}"
     fi
+
+    # Opciones de montaje NTFS compatibles con Windows para pendrives USB (udisks2)
+    install_file "${REPO_ROOT}/config/udisks2-mount-options.conf" /etc/udisks2/mount_options.conf 0644
 
     # Alias cómodo 'fd' -> 'fdfind' cuando no existe otro binario llamado fd
     if command -v fdfind >/dev/null 2>&1 && [[ ! -e /usr/local/bin/fd ]]; then
@@ -323,8 +349,10 @@ main() {
 
     configure_desktop_integrations "$home_dir"
 
-    enable_service_now plocate-updatedb.timer || true
-    updatedb >/dev/null 2>&1 || true
+    # Evitar escaneo diario de disco en HDDs viejos de 5400 rpm (FSearch y Buscador Avanzado cubren la búsqueda)
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl disable --now plocate-updatedb.timer >/dev/null 2>&1 || true
+    fi
 
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database /usr/share/applications >/dev/null 2>&1 || true

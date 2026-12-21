@@ -139,6 +139,54 @@ PYEOF
     fi
 }
 
+install_gpu_vaapi_and_thermald() {
+    local vga_info=""
+    if command -v lspci >/dev/null 2>&1; then
+        vga_info="$(lspci 2>/dev/null | grep -iE 'vga|3d|display' || true)"
+    fi
+
+    local gpu_pkgs=()
+    if echo "$vga_info" | grep -qi 'intel'; then
+        for pkg in thermald i965-va-driver intel-media-va-driver; do
+            if apt_pkg_available "$pkg"; then
+                gpu_pkgs+=("$pkg")
+            fi
+        done
+    elif echo "$vga_info" | grep -qiE 'amd|radeon|ati'; then
+        if apt_pkg_available mesa-va-drivers; then
+            gpu_pkgs+=(mesa-va-drivers)
+        fi
+    else
+        # Fallback genérico seguro para portables multi-hardware o contenedores
+        if apt_pkg_available mesa-va-drivers; then
+            gpu_pkgs+=(mesa-va-drivers)
+        fi
+    fi
+
+    if [[ "${#gpu_pkgs[@]}" -gt 0 ]]; then
+        apt_install_no_recommends "${gpu_pkgs[@]}" || log_warn "Algunos drivers VA-API/thermald opcionales no se pudieron instalar."
+    fi
+
+    if dpkg-query -W -f='${Status}' thermald 2>/dev/null | grep -q "install ok installed"; then
+        enable_service_now thermald || true
+    fi
+}
+
+restrict_heavy_timers_to_ac() {
+    local svc
+    for svc in apt-daily.service apt-daily-upgrade.service plocate-updatedb.service fstrim.service; do
+        local dropin_dir="/etc/systemd/system/${svc}.d"
+        mkdir -p "$dropin_dir"
+        cat > "${dropin_dir}/10-ac-only.conf" <<'EOF'
+# Ejecutar tareas pesadas de mantenimiento únicamente conectado a corriente AC
+[Unit]
+ConditionACPower=true
+EOF
+        chmod 0644 "${dropin_dir}/10-ac-only.conf"
+    done
+    log_ok "Tareas pesadas restringidas a corriente AC (apt-daily, plocate, fstrim)."
+}
+
 main() {
     require_root
     require_debian_amd64
@@ -156,6 +204,7 @@ main() {
         firmware-linux-free
 
     install_microcode_and_firmware
+    install_gpu_vaapi_and_thermald
 
     backup_file /etc/systemd/zram-generator.conf
     install_file "${REPO_ROOT}/config/zram-generator.conf" /etc/systemd/zram-generator.conf 0644
@@ -189,6 +238,7 @@ main() {
 
     enable_service_now systemd-timesyncd
     enable_service_now fstrim.timer || true
+    restrict_heavy_timers_to_ac
 
     # smartmontools solo bajo demanda (0% CPU en reposo)
     if command -v systemctl >/dev/null 2>&1; then
