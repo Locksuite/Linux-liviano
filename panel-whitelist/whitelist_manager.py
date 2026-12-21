@@ -587,6 +587,20 @@ def _draw_rounded_rect(
     return canvas.create_polygon(pts, fill=fill, outline=outline, width=width)
 
 
+def _get_cached_font(widget: tk.Widget, family: str, size: int, weight: str = "normal") -> tkfont.Font:
+    root = widget.nametowidget(".")
+    cache: dict[tuple[str, int, str], tkfont.Font] | None = getattr(root, "_locksuite_font_cache", None)
+    if cache is None:
+        cache = {}
+        setattr(root, "_locksuite_font_cache", cache)
+    key = (family, int(size), weight)
+    font = cache.get(key)
+    if font is None:
+        font = tkfont.Font(root=root, family=family, size=int(size), weight=weight)
+        cache[key] = font
+    return font
+
+
 class M3PillButton(tk.Canvas):
     """Botón píldora estilo Material Design 3 con estados hover/press/focus/disabled."""
 
@@ -599,7 +613,7 @@ class M3PillButton(tk.Canvas):
         bg: str = M3_PRIMARY,
         fg: str = "#FFFFFF",
         hover_bg: str = M3_PRIMARY_HOVER,
-        press_bg: str = M3_PRIMARY_HOVER,
+        press_bg: str | None = None,
         border: str = "",
         border_width: int = 1,
         canvas_bg: str | None = None,
@@ -613,6 +627,12 @@ class M3PillButton(tk.Canvas):
         anchor: str = "center",
         fill_width: bool = False,
         disabled: bool = False,
+        badge_text: str = "",
+        badge_bg: str = M3_SUCCESS_BG,
+        badge_fg: str = M3_SUCCESS_FG,
+        badge_font_size: int = 7,
+        badge_padx: int = 6,
+        badge_height: int = 18,
     ) -> None:
         self._canvas_bg = canvas_bg if canvas_bg is not None else self._safe_parent_bg(parent)
         self._text = text
@@ -620,18 +640,27 @@ class M3PillButton(tk.Canvas):
         self._bg = bg
         self._fg = fg
         self._hover_bg = hover_bg
-        self._press_bg = press_bg
+        self._press_bg = press_bg if press_bg is not None else hover_bg
         self._border = border
         self._border_width = border_width
         self._height = height
         self._padx = padx
         self._radius = radius if radius is not None else height // 2
-        self._font = tkfont.Font(family=FONT_FAMILY, size=font_size, weight="bold" if bold else "normal")
+        self._font_size = font_size
+        self._bold = bold
+        self._font = _get_cached_font(parent, FONT_FAMILY, font_size, "bold" if bold else "normal")
         self._min_width = min_width
         self._icon = icon
         self._anchor = anchor
         self._fill_width = fill_width
         self._disabled = disabled
+        self._badge_text = badge_text
+        self._badge_bg = badge_bg
+        self._badge_fg = badge_fg
+        self._badge_font_size = badge_font_size
+        self._badge_padx = badge_padx
+        self._badge_height = badge_height
+        self._badge_font = _get_cached_font(parent, FONT_FAMILY, badge_font_size, "bold")
         self._hovered = False
         self._pressed = False
         self._focused = False
@@ -668,7 +697,8 @@ class M3PillButton(tk.Canvas):
     def _compute_width(self) -> int:
         tw = self._font.measure(self._text) if self._text else 0
         icon_w = (self._icon.width() + (8 if self._text else 0)) if self._icon else 0
-        return max(self._min_width, tw + icon_w + self._padx * 2)
+        badge_w = (self._badge_font.measure(self._badge_text) + self._badge_padx * 2 + 8) if self._badge_text else 0
+        return max(self._min_width, tw + icon_w + badge_w + self._padx * 2)
 
     def set_style(
         self,
@@ -677,10 +707,14 @@ class M3PillButton(tk.Canvas):
         bg: str | None = None,
         fg: str | None = None,
         hover_bg: str | None = None,
+        press_bg: str | None = None,
         border: str | None = None,
         bold: bool | None = None,
         icon: tk.PhotoImage | None = None,
         disabled: bool | None = None,
+        badge_text: str | None = None,
+        badge_bg: str | None = None,
+        badge_fg: str | None = None,
     ) -> None:
         if text is not None:
             self._text = text
@@ -690,15 +724,26 @@ class M3PillButton(tk.Canvas):
             self._fg = fg
         if hover_bg is not None:
             self._hover_bg = hover_bg
+            if press_bg is None:
+                self._press_bg = hover_bg
+        if press_bg is not None:
+            self._press_bg = press_bg
         if border is not None:
             self._border = border
         if bold is not None:
-            self._font.configure(weight="bold" if bold else "normal")
+            self._bold = bold
+            self._font = _get_cached_font(self, FONT_FAMILY, self._font_size, "bold" if bold else "normal")
         if icon is not None:
             self._icon = icon
         if disabled is not None:
             self._disabled = disabled
             self.configure(cursor="arrow" if disabled else "hand2", takefocus=0 if disabled else 1)
+        if badge_text is not None:
+            self._badge_text = badge_text
+        if badge_bg is not None:
+            self._badge_bg = badge_bg
+        if badge_fg is not None:
+            self._badge_fg = badge_fg
         if not self._fill_width:
             self.configure(width=self._compute_width())
         self._redraw()
@@ -791,6 +836,16 @@ class M3PillButton(tk.Canvas):
             if self._text:
                 self.create_text(start_x, cy, text=self._text, fill=fg, font=self._font, anchor="w")
 
+        if self._badge_text:
+            bw_px = self._badge_font.measure(self._badge_text) + self._badge_padx * 2
+            bh_px = self._badge_height
+            bx2 = w - 8.0
+            bx1 = bx2 - bw_px
+            by1 = (h - bh_px) / 2.0
+            by2 = by1 + bh_px
+            _draw_rounded_rect(self, bx1, by1, bx2, by2, bh_px / 2.0, fill=self._badge_bg, outline="", width=0)
+            self.create_text((bx1 + bx2) / 2.0, cy, text=self._badge_text, fill=self._badge_fg, font=self._badge_font)
+
 
 class M3PillBadge(tk.Canvas):
     """Pequeña píldora de estado Material Design 3."""
@@ -816,7 +871,7 @@ class M3PillBadge(tk.Canvas):
         self._border = border
         self._height = height
         self._padx = padx
-        self._font = tkfont.Font(family=FONT_FAMILY, size=font_size, weight="bold" if bold else "normal")
+        self._font = _get_cached_font(parent, FONT_FAMILY, font_size, "bold" if bold else "normal")
         req_w = self._font.measure(text) + padx * 2
         super().__init__(parent, width=req_w, height=height, bg=cbg, highlightthickness=0, bd=0)
         self._redraw()
@@ -992,7 +1047,10 @@ class M3PillSearchBar(tk.Frame):
         h = self.winfo_height()
         if w <= 4 or h <= 4:
             return
-        focused = self.focus_get() == self.entry
+        try:
+            focused = self.focus_get() == self.entry
+        except (KeyError, tk.TclError):
+            focused = False
         border = M3_PRIMARY if focused else M3_OUTLINE_VARIANT
         bw = 2 if focused else 1
         self._canvas.delete("all")
@@ -1002,20 +1060,44 @@ class M3PillSearchBar(tk.Frame):
 class _ToolTip:
     """Tooltip discreto al pasar el cursor sobre tarjetas."""
 
-    def __init__(self, widget: tk.Widget, text: str) -> None:
+    def __init__(self, widget: tk.Widget, text: str, *, track_subtree: bool = False) -> None:
         self.widget = widget
         self.text = text
+        self.track_subtree = track_subtree
         self.tw: tk.Toplevel | None = None
-        widget.bind("<Enter>", self._schedule, add="+")
-        widget.bind("<Leave>", self._hide, add="+")
-        widget.bind("<ButtonPress>", self._hide, add="+")
         self._after_id: str | None = None
+        self.attach(widget)
+        widget.bind("<Destroy>", self._on_destroy, add="+")
+
+    def attach(self, target: tk.Widget) -> None:
+        target.bind("<Enter>", self._schedule, add="+")
+        target.bind("<Leave>", self._maybe_hide, add="+")
+        target.bind("<ButtonPress>", self._hide, add="+")
+
+    def _pointer_inside_widget(self) -> bool:
+        try:
+            px, py = self.widget.winfo_pointerxy()
+            hit = self.widget.winfo_containing(px, py)
+        except (KeyError, tk.TclError):
+            return False
+        return hit is not None and (hit == self.widget or str(hit).startswith(str(self.widget) + "."))
+
+    def _on_destroy(self, event: tk.Event) -> None:
+        if event.widget is self.widget:
+            self._hide()
 
     def _schedule(self, _e: tk.Event) -> None:
-        self._cancel()
-        if not self.text:
+        if not self.text or self.tw is not None:
             return
+        if self._after_id is not None and self.track_subtree:
+            return
+        self._cancel()
         self._after_id = self.widget.after(550, self._show)
+
+    def _maybe_hide(self, _e: tk.Event | None = None) -> None:
+        if self.track_subtree and self._pointer_inside_widget():
+            return
+        self._hide()
 
     def _cancel(self) -> None:
         if self._after_id is not None:
@@ -1026,13 +1108,19 @@ class _ToolTip:
             self._after_id = None
 
     def _show(self) -> None:
+        self._after_id = None
         if self.tw is not None or not self.widget.winfo_exists():
             return
-        x = self.widget.winfo_rootx() + 18
-        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
-        tw = tk.Toplevel(self.widget)
-        tw.wm_overrideredirect(True)
-        tw.wm_geometry(f"+{x}+{y}")
+        if self.track_subtree and not self._pointer_inside_widget():
+            return
+        try:
+            x = self.widget.winfo_rootx() + 18
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+            tw = tk.Toplevel(self.widget)
+            tw.wm_overrideredirect(True)
+            tw.wm_geometry(f"+{x}+{y}")
+        except tk.TclError:
+            return
         lbl = tk.Label(
             tw,
             text=self.text,
@@ -1103,8 +1191,13 @@ class _ScrollableView(tk.Frame):
     def _on_mousewheel(self, event: tk.Event) -> None:
         if not self.winfo_ismapped():
             return
-        widget = self.winfo_containing(event.x_root, event.y_root)
+        try:
+            widget = self.winfo_containing(event.x_root, event.y_root)
+        except (KeyError, tk.TclError):
+            return
         if widget is None or not (widget == self or str(widget).startswith(str(self) + ".")):
+            return
+        if self.canvas.yview() == (0.0, 1.0):
             return
         if getattr(event, "num", None) == 4:
             self.canvas.yview_scroll(-3, "units")
@@ -1657,9 +1750,6 @@ class WhitelistManagerApp:
         )
         self.gear_btn.pack(fill=tk.X)
 
-        self.admin_badge = M3PillBadge(
-            self.gear_btn, "Admin", bg=M3_SUCCESS_BG, fg=M3_SUCCESS_FG, canvas_bg=M3_CONTAINER_LOW, font_size=7, padx=6, height=18
-        )
         self._update_gear_badge()
 
         tk.Label(bottom, text=APP_VERSION, bg=M3_CONTAINER_LOW, fg=M3_SUBTLE, font=(FONT_FAMILY, 8), anchor="w").pack(
@@ -1683,12 +1773,7 @@ class WhitelistManagerApp:
         self.switch_view("Aplicaciones")
 
     def _update_gear_badge(self) -> None:
-        if self.admin_unlocked:
-            self.admin_badge.place(relx=1.0, rely=0.5, anchor="e", x=-8)
-            cbg = M3_PRIMARY_CONTAINER if self.current_view == "Admin" else M3_CONTAINER_LOW
-            self.admin_badge.configure(bg=cbg)
-        else:
-            self.admin_badge.place_forget()
+        self.gear_btn.set_style(badge_text="Admin" if self.admin_unlocked else "")
 
     def _render_alert_banners(self, squid_state: str) -> None:
         for child in self.banner_host.winfo_children():
@@ -2136,7 +2221,7 @@ class WhitelistManagerApp:
 
             top = tk.Frame(card.inner, bg=M3_CONTAINER_LOWEST)
             top.pack(fill=tk.X)
-            badge_img = self.icons.badge(42, 12, bg_hex, fg_hex, geo, 22, outer_bg=M3_CONTAINER_LOWEST)
+            badge_img = self.icons.badge(42, 12, bg_hex, fg_hex, geo, 22, outer_bg=None)
             tk.Label(top, image=badge_img, bg=M3_CONTAINER_LOWEST, bd=0).pack(side=tk.LEFT)
             if app["badge"]:
                 M3PillBadge(top, app["badge"], bg=M3_PRIMARY_CONTAINER, fg=M3_ON_PRIMARY_CONTAINER, canvas_bg=M3_CONTAINER_LOWEST, font_size=7, padx=8, height=20).pack(side=tk.LEFT, padx=(8, 0), anchor="n")
@@ -2175,7 +2260,7 @@ class WhitelistManagerApp:
 
                 row = tk.Frame(card.inner, bg=M3_CONTAINER_LOWEST)
                 row.pack(fill=tk.X)
-                badge_img = self.icons.badge(38, 10, bg_hex, fg_hex, geo, 19, outer_bg=M3_CONTAINER_LOWEST)
+                badge_img = self.icons.badge(38, 10, bg_hex, fg_hex, geo, 19, outer_bg=None)
                 tk.Label(row, image=badge_img, bg=M3_CONTAINER_LOWEST, bd=0).pack(side=tk.LEFT, padx=(0, 10))
                 txt = tk.Frame(row, bg=M3_CONTAINER_LOWEST)
                 txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -2207,7 +2292,15 @@ class WhitelistManagerApp:
         idle_border: str,
         hover_border: str,
     ) -> None:
-        _ToolTip(card, tooltip)
+        tip = _ToolTip(card, tooltip, track_subtree=True)
+
+        def _pointer_in_card() -> bool:
+            try:
+                px, py = self.root.winfo_pointerxy()
+                hit = self.root.winfo_containing(px, py)
+            except (KeyError, tk.TclError):
+                return False
+            return hit is not None and (hit == card or str(hit).startswith(str(card) + "."))
 
         def _bind_all(w: tk.Widget) -> None:
             w.configure(cursor="hand2")
@@ -2215,18 +2308,19 @@ class WhitelistManagerApp:
             w.bind("<Leave>", lambda _e: _maybe_leave(), add="+")
             w.bind("<ButtonPress-1>", lambda _e: card.set_colors(press_bg, hover_border), add="+")
             w.bind("<ButtonRelease-1>", lambda _e: _on_click(), add="+")
+            if w is not card:
+                tip.attach(w)
             for ch in w.winfo_children():
                 _bind_all(ch)
 
         def _maybe_leave() -> None:
-            px, py = self.root.winfo_pointerxy()
-            hit = self.root.winfo_containing(px, py)
-            if hit is None or not (hit == card or str(hit).startswith(str(card) + ".")):
+            if not _pointer_in_card():
                 card.set_colors(idle_bg, idle_border)
 
         def _on_click() -> None:
             card.set_colors(idle_bg, idle_border)
-            self._on_open_url(url)
+            if _pointer_in_card():
+                self._on_open_url(url)
 
         card.after_idle(lambda: _bind_all(card) if card.winfo_exists() else None)
 
@@ -2579,6 +2673,7 @@ class WhitelistManagerApp:
         query = self.pack_search_var.get().strip().lower()
         found = 0
         for pack in self.config.packs:
+            title_hit = False
             if query:
                 preset = CATALOG_BY_ID.get(pack.id or "")
                 title_hit = preset is not None and query in (preset.title or "").lower()
@@ -2654,7 +2749,7 @@ class WhitelistManagerApp:
                 if not pack.domains:
                     tk.Label(dom_box, text="(Sin dominios)", bg=bg, fg=M3_SUBTLE, font=(FONT_FAMILY, 8)).pack(anchor="w")
                 for dom in pack.domains:
-                    if query and query not in dom.lower() and query not in pack.name.lower():
+                    if query and query not in dom.lower() and query not in pack.name.lower() and not title_hit:
                         continue
                     drow = tk.Frame(dom_box, bg=bg)
                     drow.pack(fill=tk.X, pady=2)
@@ -3172,6 +3267,20 @@ class WhitelistManagerApp:
         except Exception as exc:
             messagebox.showwarning("Abrir servicio", f"No se pudo abrir automáticamente el navegador:\n{exc}\n\nDirección: {url}", parent=self.root)
 
+    def _run_transactional_change(self, mutator: Callable[[], str | None]) -> bool:
+        prev_json = self.config.to_json()
+        summary = mutator()
+        if summary is None:
+            return False
+        if not self._persist_and_apply(summary):
+            self.config = WhitelistConfig.from_json(prev_json)
+            self._render_user_apps()
+            self._render_service_cards()
+            self._render_packs_list()
+            self._render_sistema_stats()
+            return False
+        return True
+
     def open_add_domain_dialog(self, default_block: bool = False) -> None:
         dlg = _AddDomainDialog(
             self.root,
@@ -3184,19 +3293,26 @@ class WhitelistManagerApp:
             return
         pattern, pack_name, is_block = dlg.result
         if is_block:
-            _pack, added = add_blocked_domain(self.config, pattern, CUSTOM_BLOCKED_PACK_NAME)
-            if not added:
-                messagebox.showinfo("Ya existe", f"'{pattern}' ya está en «{CUSTOM_BLOCKED_PACK_NAME}».", parent=self.root)
-                return
-            if self._persist_and_apply(f"Bloqueado '{pattern}' en '{CUSTOM_BLOCKED_PACK_NAME}'"):
+            def _mutate_block() -> str | None:
+                _pack, added = add_blocked_domain(self.config, pattern, CUSTOM_BLOCKED_PACK_NAME)
+                if not added:
+                    messagebox.showinfo("Ya existe", f"'{pattern}' ya está en «{CUSTOM_BLOCKED_PACK_NAME}».", parent=self.root)
+                    return None
+                return f"Bloqueado '{pattern}' en '{CUSTOM_BLOCKED_PACK_NAME}'"
+
+            if self._run_transactional_change(_mutate_block):
                 messagebox.showinfo("Dominio prohibido", f"El dominio '{pattern}' fue agregado a «{CUSTOM_BLOCKED_PACK_NAME}».", parent=self.root)
         else:
             target = pack_name or CUSTOM_PACK_NAME
-            _pack, added = add_domain_to_pack(self.config, pattern, pack_name=target)
-            if not added:
-                messagebox.showinfo("Ya existe", f"'{pattern}' ya está en '{target}'.", parent=self.root)
-                return
-            if self._persist_and_apply(f"Agregado '{pattern}' a '{target}'"):
+
+            def _mutate_allow() -> str | None:
+                _pack, added = add_domain_to_pack(self.config, pattern, pack_name=target)
+                if not added:
+                    messagebox.showinfo("Ya existe", f"'{pattern}' ya está en '{target}'.", parent=self.root)
+                    return None
+                return f"Agregado '{pattern}' a '{target}'"
+
+            if self._run_transactional_change(_mutate_allow):
                 messagebox.showinfo("Dominio permitido", f"Dominio '{pattern}' agregado a la lista blanca.", parent=self.root)
 
     def open_change_root_password_dialog(self) -> None:
@@ -3211,8 +3327,13 @@ class WhitelistManagerApp:
         )
         if not messagebox.askyesno("Confirmar eliminación", msg, parent=self.root):
             return
-        if remove_domain_from_config(self.config, domain, pack_key=pack_key):
-            self._persist_and_apply(f"Eliminado '{domain}' de '{pack_key}'")
+
+        def _mutate() -> str | None:
+            if not remove_domain_from_config(self.config, domain, pack_key=pack_key):
+                return None
+            return f"Eliminado '{domain}' de '{pack_key}'"
+
+        self._run_transactional_change(_mutate)
 
     def _allow_from_recent(self, domain: str, exact: bool) -> None:
         if self.config.is_hard_blocked(domain) or is_kosher_blocked(domain):
@@ -3237,11 +3358,15 @@ class WhitelistManagerApp:
             )
             if not ok:
                 return
-        _pack, added = add_domain_to_pack(self.config, pattern, pack_name=CUSTOM_PACK_NAME)
-        if not added:
-            messagebox.showinfo("Ya existe", f"'{pattern}' ya estaba permitido en '{CUSTOM_PACK_NAME}'.", parent=self.root)
-            return
-        self._persist_and_apply(f"Permitido desde Bloqueados Recientes: '{pattern}'")
+
+        def _mutate() -> str | None:
+            _pack, added = add_domain_to_pack(self.config, pattern, pack_name=CUSTOM_PACK_NAME)
+            if not added:
+                messagebox.showinfo("Ya existe", f"'{pattern}' ya estaba permitido en '{CUSTOM_PACK_NAME}'.", parent=self.root)
+                return None
+            return f"Permitido desde Últimos Dominios Bloqueados: '{pattern}'"
+
+        self._run_transactional_change(_mutate)
 
     def run_domain_test(self) -> None:
         raw = self.test_url_var.get()
@@ -3273,8 +3398,12 @@ class WhitelistManagerApp:
         if not target:
             return
         out = Path(target)
-        out.write_text(export_domains_backup_txt(self.config), encoding="utf-8")
-        self._chown_to_pkexec_user(out)
+        try:
+            out.write_text(export_domains_backup_txt(self.config), encoding="utf-8")
+            self._chown_to_pkexec_user(out)
+        except OSError as exc:
+            messagebox.showerror("Error al exportar", f"No se pudo guardar el archivo:\n{exc}", parent=self.root)
+            return
         messagebox.showinfo("Exportación completada", f"Copia de seguridad exportada correctamente en:\n{target}", parent=self.root)
 
     def import_txt(self) -> None:
@@ -3286,7 +3415,11 @@ class WhitelistManagerApp:
         )
         if not src:
             return
-        raw_txt = Path(src).read_text(encoding="utf-8", errors="replace")
+        try:
+            raw_txt = Path(src).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            messagebox.showerror("Error al leer archivo", f"No se pudo leer el archivo:\n{exc}", parent=self.root)
+            return
         preview = import_domains_backup_txt(raw_txt, current_config=self.config)
         if not preview.get("success"):
             messagebox.showwarning("Archivo inválido", str(preview.get("error") or "No contiene dominios válidos."), parent=self.root)
@@ -3306,7 +3439,7 @@ class WhitelistManagerApp:
             )
             if not confirm:
                 return
-            self.config = preview["config"]  # type: ignore[assignment]
+            next_cfg = preview["config"]
         else:
             mode = messagebox.askyesnocancel(
                 "Modo de importación",
@@ -3322,10 +3455,14 @@ class WhitelistManagerApp:
             if not applied_res.get("success"):
                 messagebox.showwarning("Archivo inválido", str(applied_res.get("error") or "Error al importar."), parent=self.root)
                 return
-            self.config = applied_res["config"]  # type: ignore[assignment]
+            next_cfg = applied_res["config"]
             preview = applied_res
 
-        if self._persist_and_apply(f"Respaldo .txt importado desde {Path(src).name}"):
+        def _mutate() -> str:
+            self.config = next_cfg  # type: ignore[assignment]
+            return f"Respaldo .txt importado desde {Path(src).name}"
+
+        if self._run_transactional_change(_mutate):
             messagebox.showinfo(
                 "Importación exitosa",
                 f"Dominios importados y aplicados correctamente.\n\n"
@@ -3347,8 +3484,12 @@ class WhitelistManagerApp:
         if not target:
             return
         out = Path(target)
-        out.write_text(self.config.to_json(), encoding="utf-8")
-        self._chown_to_pkexec_user(out)
+        try:
+            out.write_text(self.config.to_json(), encoding="utf-8")
+            self._chown_to_pkexec_user(out)
+        except OSError as exc:
+            messagebox.showerror("Error al exportar", f"No se pudo guardar el archivo:\n{exc}", parent=self.root)
+            return
         messagebox.showinfo("Exportado", f"Configuración guardada en:\n{target}", parent=self.root)
 
     def import_json(self) -> None:
@@ -3366,8 +3507,12 @@ class WhitelistManagerApp:
         except Exception as exc:
             messagebox.showerror("Archivo inválido", f"No se pudo importar el JSON:\n{exc}", parent=self.root)
             return
-        self.config = imported
-        self._persist_and_apply(f"Configuración importada desde {Path(src).name}")
+
+        def _mutate() -> str:
+            self.config = imported
+            return f"Configuración importada desde {Path(src).name}"
+
+        self._run_transactional_change(_mutate)
 
     def restore_factory(self) -> None:
         if not messagebox.askyesno(
@@ -3376,8 +3521,12 @@ class WhitelistManagerApp:
             parent=self.root,
         ):
             return
-        self.config = reset_factory_presets(self.config, keep_custom=True)
-        self._persist_and_apply("Paquetes de fábrica restaurados")
+
+        def _mutate() -> str:
+            self.config = reset_factory_presets(self.config, keep_custom=True)
+            return "Paquetes de fábrica restaurados"
+
+        self._run_transactional_change(_mutate)
 
     def reload_squid_now(self) -> None:
         self._persist_and_apply("Recarga manual de Squid")
@@ -3412,7 +3561,11 @@ class WhitelistManagerApp:
         txt.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
         if self.audit_log_path.exists():
-            txt.insert("1.0", self.audit_log_path.read_text(encoding="utf-8", errors="replace") or "(Sin registros aún)")
+            try:
+                content = self.audit_log_path.read_text(encoding="utf-8", errors="replace")
+                txt.insert("1.0", content or "(Sin registros aún)")
+            except OSError as exc:
+                txt.insert("1.0", f"(No se pudo leer {self.audit_log_path}: {exc})")
         else:
             txt.insert("1.0", f"(No existe {self.audit_log_path} aún)")
         txt.configure(state=tk.DISABLED)

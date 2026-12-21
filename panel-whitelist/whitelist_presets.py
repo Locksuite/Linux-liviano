@@ -980,7 +980,7 @@ CATALOG: tuple[PresetDefinition, ...] = (
         description="Ingreso con Clave Fiscal, monotributo y facturación electrónica (ARCA/AFIP).",
         notice=(
             "No abre la portada de noticias www.arca.gob.ar (para evitar banners con fotos). "
-            "Si algún servicio específico falta, podés verlo en «Bloqueados Recientes»."
+            "Si algún servicio específico falta, podés verlo en «Últimos Dominios Bloqueados»."
         ),
         open_url="https://auth.afip.gob.ar/contribuyente_/login.xhtml",
     ),

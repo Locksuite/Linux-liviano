@@ -611,7 +611,7 @@ CURATED_RECIPES: list[dict[str, Any]] = [
         "body": (
             "1. Abrí Inicio → LockSuite — Gestor de Lista Blanca (pedirá la contraseña root).\n"
             "2. En Configuración → Aplicaciones y Dominios podés activar 26 servicios en 1 clic (Gmail, Drive, Docs, Zoom, Emess, Mercado Pago, etc.).\n"
-            "3. Si un sitio aprobado carga sin fotos o roto, entrá a Bloqueados Recientes, "
+            "3. Si un sitio aprobado carga sin fotos o roto, entrá a Configuración → Últimos Dominios Bloqueados, "
             "filtrá por 'Últimos 30 seg' y permití el dominio CDN faltante."
         ),
         "actions": [("Abrir Gestor de Lista Blanca", "run_cmd", {"cmd": ["pkexec", "/usr/local/bin/whitelist-manager"]})],
@@ -896,7 +896,7 @@ CURATED_RECIPES: list[dict[str, Any]] = [
         "keywords": "sitio roto carga mal sin fotos estilos cdn bloqueo reciente 30 seg",
         "body": (
             "Cuando un sitio depende de un CDN secundario que aún no está aprobado, se ve roto:\n"
-            "1. Abrí LockSuite (clave root) → Bloqueados Recientes.\n"
+            "1. Abrí LockSuite (clave root) → Configuración → Últimos Dominios Bloqueados.\n"
             "2. Filtrá por 'Últimos 30 seg' justo después de recargar la página.\n"
             "3. Permití el dominio CDN necesario (nunca habilites DNS seguro ni buscadores bloqueados)."
         ),

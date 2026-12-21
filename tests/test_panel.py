@@ -508,6 +508,45 @@ sys.exit(0)
             self.assertNotIn("NuevaClave456", audit_txt)
             self.assertNotIn("ClaveInicial123", audit_txt)
 
+            # Cuenta bloqueada con passwd -l (!prefijo sobre hash yescrypt)
+            shadow.write_text(f"root:!{hashed}:20000:0:99999:7:::\n", encoding="utf-8")
+            locked_ok, locked_err = whitelist_core.verify_root_password("ClaveInicial123", shadow_path=shadow)
+            self.assertFalse(locked_ok)
+            self.assertIn("bloqueada", (locked_err or "").lower())
+
+    def test_reset_factory_preserves_custom_blocked_packs(self) -> None:
+        cfg = whitelist_core.default_config()
+        whitelist_core.add_domain_to_pack(cfg, "mi-sitio.org")
+        whitelist_core.add_blocked_domain(cfg, "mi-bloqueo.org")
+        fresh = whitelist_core.reset_factory_presets(cfg, keep_custom=True)
+        self.assertTrue(fresh.is_allowed("mi-sitio.org"))
+        self.assertTrue(fresh.is_hard_blocked("mi-bloqueo.org"))
+
+    def test_add_domain_to_pack_rejects_custom_blocked_pack_name(self) -> None:
+        cfg = whitelist_core.default_config()
+        pack, added = whitelist_core.add_domain_to_pack(
+            cfg, "ejemplo.org", pack_name=whitelist_presets.CUSTOM_BLOCKED_PACK_NAME
+        )
+        self.assertTrue(added)
+        self.assertEqual(pack.name, whitelist_presets.CUSTOM_PACK_NAME)
+        self.assertFalse(pack.blocks)
+
+    def test_import_backup_txt_strips_inline_comment_after_pipe(self) -> None:
+        txt = (
+            "[DOMINIOS_PERMITIDOS_PERSONALIZADOS]\n"
+            "Mi Pack #1 | ejemplo.org | INACTIVO # comentario\n"
+            "Bloqueados personalizados | intento.org | ACTIVO\n"
+        )
+        res = whitelist_core.import_domains_backup_txt(txt)
+        self.assertTrue(res["success"])
+        pack = next(p for p in res["config"].packs if p.name == "Mi Pack #1")
+        self.assertFalse(pack.enabled)
+        self.assertIn("ejemplo.org", pack.domains)
+        # Intentar colar "Bloqueados personalizados" en permitidos no duplica el paquete de bloqueo
+        self.assertTrue(res["config"].is_allowed("intento.org"))
+        dup_blocks = [p for p in res["config"].packs if p.name == whitelist_presets.CUSTOM_BLOCKED_PACK_NAME]
+        self.assertEqual(len(dup_blocks), 0)
+
     def test_whitelist_manager_m3_ui_smoke(self) -> None:
         import tkinter as tk
 
@@ -521,6 +560,7 @@ sys.exit(0)
 import sys, tkinter as tk
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
+import whitelist_core as wc
 import whitelist_manager as wm
 
 root = tk.Tk()
@@ -538,10 +578,51 @@ root.update()
 app._on_open_settings()
 root.update()
 assert app.current_view == 'Admin'
+assert app.gear_btn._badge_text == 'Admin'
 for tab in ('Lista', 'Recientes', 'Respaldo', 'Sistema'):
     app.switch_admin_tab(tab)
     root.update()
-app.open_add_domain_dialog
+
+# press_bg sigue a hover_bg cuando no se especifica explícitamente
+btn = wm.M3PillButton(root, 'Cancelar', bg='#FFFFFF', fg='#1F1F1F', hover_bg='#F0F4F9')
+assert btn._press_bg == '#F0F4F9'
+btn.set_style(hover_bg='#E3E8F0')
+assert btn._press_bg == '#E3E8F0'
+btn.destroy()
+
+# Búsqueda por título de preset mantiene dominios visibles al expandir
+app.expanded_packs.add('emess')
+app.pack_search_var.set('אמס — Emess')
+app._render_packs_list()
+root.update()
+assert len(app.packs_container.winfo_children()) == 1
+def _collect_texts(w):
+    out = []
+    try:
+        t = w.cget('text')
+        if t:
+            out.append(str(t))
+    except Exception:
+        pass
+    for ch in w.winfo_children():
+        out.extend(_collect_texts(ch))
+    return out
+emess_texts = _collect_texts(app.packs_container)
+assert any('emess' in t.lower() and '.co.il' in t.lower() for t in emess_texts), emess_texts
+
+# Rollback en memoria si falla _persist_and_apply
+orig_persist = app._persist_and_apply
+app._persist_and_apply = lambda _summary: False
+try:
+    ok = app._run_transactional_change(lambda: (wc.add_blocked_domain(app.config, 'rollback-test.org'), 'test')[1])
+    assert ok is False
+    assert not app.config.is_hard_blocked('rollback-test.org')
+finally:
+    app._persist_and_apply = orig_persist
+
+# Font cache compartido por raíz Tk
+assert len(getattr(root, '_locksuite_font_cache', {})) > 0
+
 dlg_add = wm._AddDomainDialog(root, ['Personalizados'], ['Gmail'], default_block=True)
 root.update()
 dlg_add.destroy()
@@ -550,6 +631,7 @@ root.update()
 dlg_pw.destroy()
 app._on_lock_admin()
 assert app.current_view == 'Aplicaciones'
+assert app.gear_btn._badge_text == ''
 root.destroy()
 """
         proc = subprocess.run(

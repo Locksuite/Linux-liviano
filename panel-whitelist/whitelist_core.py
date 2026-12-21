@@ -948,8 +948,8 @@ def add_domain_to_pack(
         raise ValueError(f"Patrón de dominio inválido: '{pattern}'.")
 
     target_name = pack_name.strip() or CUSTOM_PACK_NAME
-    preset = find_preset(target_name)
-    if preset is not None or any(p.built_in and _same_name(p.name, target_name) for p in cfg.packs):
+    reserved = {n.lower() for n in reserved_pack_names(cfg)}
+    if target_name.lower() in reserved:
         target_name = CUSTOM_PACK_NAME
 
     pack = next(
@@ -1048,14 +1048,14 @@ def reset_factory_presets(cfg: WhitelistConfig, keep_custom: bool = True) -> Whi
     fresh = default_config()
     if keep_custom:
         for pack in cfg.packs:
-            if not pack.built_in and not pack.blocks:
+            if not pack.built_in:
                 fresh.packs.append(
                     DomainPack(
                         id=None,
                         name=pack.name,
                         enabled=pack.enabled,
                         built_in=False,
-                        blocks=False,
+                        blocks=pack.blocks,
                         domains=list(pack.domains),
                         excluded=[],
                     )
@@ -1084,7 +1084,8 @@ def _strip_backup_comment(line: str, preserve_hash_before_pipe: bool = False) ->
     if stripped.startswith("#"):
         return ""
     if preserve_hash_before_pipe and "|" in line:
-        return line
+        head, tail = line.split("|", 1)
+        return f"{head}|{tail.split('#', 1)[0]}"
     return line.split("#", 1)[0]
 
 
@@ -1282,7 +1283,7 @@ def import_domains_backup_txt(
                     if dom_raw:
                         invalid.append(dom_raw)
                     continue
-                if _find_builtin_pack(cfg, pack_name) is not None:
+                if pack_name.strip().lower() in {n.lower() for n in reserved_pack_names(cfg)}:
                     pack_name = CUSTOM_PACK_NAME
                 target = _ensure_custom_pack(cfg, pack_name, blocks=False, enabled=enabled)
                 if dom.lower() not in {x.lower() for x in target.domains}:
@@ -1450,8 +1451,8 @@ def verify_root_password(
     stored_hash, err = _read_root_shadow_hash(shadow_path)
     if err is not None:
         return False, err
-    if not stored_hash or stored_hash in ("!", "*", "!!", "!*"):
-        return False, "La cuenta root no tiene una contraseña local habilitada."
+    if not stored_hash or stored_hash.startswith(("!", "*")):
+        return False, "La cuenta root está bloqueada o no tiene una contraseña local habilitada."
 
     try:
         ok = _crypt_verify(password, stored_hash)

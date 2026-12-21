@@ -37,11 +37,11 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 1. Abrí **Inicio → LockSuite — Gestor de Lista Blanca**.
 2. Ingresá la **contraseña secreta de administrador (`root`)**.
 3. **Servicios preconfigurados en 1 clic:** en **Aplicaciones** ves tus páginas permitidas en tarjetas limpias estilo Material 3 (con **Abrir Mail si no está abierta la cuenta** para iniciar sesión en Google). Al abrir **⚙ Configuración → Aplicaciones y Dominios** tenés **26 tarjetas listas** (Gmail, Google Drive, Docs, Photos, Meet, Traductor, Zoom, Sefaria, HebrewBooks, AlHaTorah, Kol Halashon, Otzar, Hebcal, MyZmanim, Prog, Mitmachim, Kore, JDN, Emess/אמס, Mercado Pago, ARCA, Mi Argentina, etc.), además de **+ Permitir Dominio**, **+ Bloquear Dominio**, **Copia de Seguridad (.txt)** compatible con LockSuite Windows y la opción de **cambiar la contraseña de administración (`root`)** en **Sistema y Seguridad**. El buscador de Google, Gemini y YouTube siguen bloqueados por el **Bloqueo fijo**.
-4. **Agregar un dominio manual:** tocá **+ Dominio**, escribí la URL o patrón (`ejemplo.com`, `*.ejemplo.com`, `=www.ejemplo.com`) y elegí el paquete de destino (ej. `Personalizados`).
+4. **Agregar un dominio manual:** en **⚙ Configuración → Aplicaciones y Dominios**, tocá **+ Permitir Dominio** (o **+ Bloquear Dominio** para prohibir un sitio), escribí la URL o patrón (`ejemplo.com`, `*.ejemplo.com`, `=www.ejemplo.com`) y elegí el paquete de destino (ej. `Personalizados`).
 5. **Si un sitio aprobado carga roto (sin imágenes o estilos):**
-   - Abrí **🔍 Bloqueados**, elegí la ventana **Últimos 30 seg** y tocá **Actualizar**.
+   - Abrí **⚙ Configuración → Últimos Dominios Bloqueados**, elegí la ventana **Últimos 30 seg** y tocá **Actualizar**.
    - Verás los dominios bloqueados con una nota explicativa si son publicidad, buscador o CDN necesarios; tocá **✓ Permitir** o **Exacto**.
-6. En **⚙️ Configuración** podés probar si una URL está permitida o bloqueada, exportar/importar respaldos `.json` o `.txt`, restaurar paquetes de fábrica y ver el registro de cambios.
+6. En **⚙ Configuración** podés probar si una URL está permitida o bloqueada, exportar/importar respaldos `.json` o `.txt`, restaurar paquetes de fábrica, cambiar la contraseña `root` y ver el registro de cambios.
 
 ---
 
