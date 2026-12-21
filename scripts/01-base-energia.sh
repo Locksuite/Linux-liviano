@@ -107,7 +107,6 @@ from pathlib import Path
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 target_fs = {"ext4", "btrfs", "xfs"}
 out = []
-changed = False
 
 for line in src.read_text(encoding="utf-8", errors="replace").splitlines():
     stripped = line.strip()
@@ -117,14 +116,19 @@ for line in src.read_text(encoding="utf-8", errors="replace").splitlines():
     parts = line.split()
     if len(parts) >= 4 and parts[2] in target_fs:
         opts = [o for o in parts[3].split(",") if o]
+        line_changed = False
         if "noatime" not in opts:
             if "relatime" in opts:
                 opts = ["noatime" if o == "relatime" else o for o in opts]
             else:
                 opts.append("noatime")
+            line_changed = True
+        if parts[2] == "ext4" and not any(o.startswith("commit=") for o in opts):
+            opts.append("commit=30")
+            line_changed = True
+        if line_changed:
             parts[3] = ",".join(opts)
             line = "\t".join(parts)
-            changed = True
     out.append(line)
 
 dst.write_text("\n".join(out) + "\n", encoding="utf-8")
@@ -132,11 +136,59 @@ PYEOF
     if command -v findmnt >/dev/null 2>&1 && findmnt --verify --tab-file "$tmp_fstab" >/dev/null 2>&1; then
         mv -f "$tmp_fstab" "$fstab"
         chmod 0644 "$fstab"
-        log_ok "Opción noatime verificada en $fstab (menos escrituras en disco viejo)."
+        log_ok "Opciones noatime (y commit=30 en ext4) verificadas en $fstab."
     else
         rm -f "$tmp_fstab"
         log_warn "No se modificó $fstab (findmnt --verify no pudo validar en este entorno)."
     fi
+}
+
+configure_hdd_io_scheduler() {
+    local dst="/etc/udev/rules.d/60-linux-liviano-ioscheduler.rules"
+    install_file "${REPO_ROOT}/config/udev-io-scheduler.rules" "$dst" 0644
+
+    local has_hdd=0
+    if command -v lsblk >/dev/null 2>&1; then
+        if lsblk -dno NAME,ROTA,RM,TYPE 2>/dev/null | awk '$1 ~ /^sd[a-z]$/ && $2 == "1" && $3 == "0" && $4 == "disk" {found=1} END {exit !found}'; then
+            has_hdd=1
+        fi
+    fi
+
+    if [[ "$has_hdd" -eq 1 ]] && command -v modprobe >/dev/null 2>&1; then
+        modprobe bfq >/dev/null 2>&1 || true
+    fi
+
+    if command -v udevadm >/dev/null 2>&1 && [[ -d /run/udev ]]; then
+        udevadm control --reload-rules >/dev/null 2>&1 || true
+        if [[ "$has_hdd" -eq 1 ]]; then
+            udevadm trigger --subsystem-match=block --action=change >/dev/null 2>&1 || true
+        fi
+    fi
+    log_ok "Regla udev I/O scheduler 'bfq' instalada para HDDs mecánicos (SSD/NVMe/USB sin cambios)."
+}
+
+warn_hdd_swap_if_present() {
+    if [[ ! -r /proc/swaps ]] || ! command -v lsblk >/dev/null 2>&1; then
+        return 0
+    fi
+    local dev src_dev pkname rota rm_flag
+    while read -r dev _; do
+        [[ "$dev" == /* && "$dev" != /dev/zram* ]] || continue
+        src_dev="$dev"
+        if [[ ! -b "$src_dev" && -e "$src_dev" ]] && command -v df >/dev/null 2>&1; then
+            src_dev="$(df -P "$src_dev" 2>/dev/null | awk 'NR==2 {print $1}' || true)"
+        fi
+        [[ -n "$src_dev" && -b "$src_dev" ]] || continue
+        pkname="$(lsblk -no PKNAME "$src_dev" 2>/dev/null | head -n1 || true)"
+        if [[ -z "$pkname" ]]; then
+            pkname="$(basename "$src_dev")"
+        fi
+        rota="$(cat "/sys/block/${pkname}/queue/rotational" 2>/dev/null || echo "")"
+        rm_flag="$(cat "/sys/block/${pkname}/removable" 2>/dev/null || echo "")"
+        if [[ "$rota" == "1" && "$rm_flag" == "0" ]]; then
+            log_warn "Swap física detectada en HDD (${dev}); zRAM tiene prioridad 100, pero conviene evitar llenar zRAM para no paginar en disco."
+        fi
+    done < <(tail -n +2 /proc/swaps)
 }
 
 install_gpu_vaapi_and_thermald() {
@@ -178,13 +230,17 @@ restrict_heavy_timers_to_ac() {
         local dropin_dir="/etc/systemd/system/${svc}.d"
         mkdir -p "$dropin_dir"
         cat > "${dropin_dir}/10-ac-only.conf" <<'EOF'
-# Ejecutar tareas pesadas de mantenimiento únicamente conectado a corriente AC
+# Ejecutar tareas pesadas únicamente en AC y con prioridad mínima de CPU/disco (fluido en HDD)
 [Unit]
 ConditionACPower=true
+
+[Service]
+Nice=19
+IOSchedulingClass=idle
 EOF
         chmod 0644 "${dropin_dir}/10-ac-only.conf"
     done
-    log_ok "Tareas pesadas restringidas a corriente AC (apt-daily, plocate, fstrim)."
+    log_ok "Tareas pesadas restringidas a AC con prioridad I/O idle (apt-daily, plocate, fstrim)."
 }
 
 main() {
@@ -247,6 +303,8 @@ main() {
     fi
 
     optimize_fstab_noatime
+    configure_hdd_io_scheduler
+    warn_hdd_swap_if_present
 
     if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
         systemctl daemon-reload

@@ -1,0 +1,5 @@
+# /etc/udev/rules.d/60-linux-liviano-ioscheduler.rules
+# Activa el planificador I/O 'bfq' únicamente en discos mecánicos rotacionales (HDD)
+# para mantener el escritorio fluido durante copias grandes o actualizaciones APT.
+# No modifica SSDs, NVMe, discos virtuales (vd*) ni pendrives USB removibles.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="1", ATTR{removable}=="0", ATTR{queue/scheduler}="bfq"

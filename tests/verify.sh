@@ -88,6 +88,54 @@ else
     warn "MGLRU no expuesto en /sys/kernel/mm/lru_gen/enabled"
 fi
 
+if [[ -f /etc/udev/rules.d/60-linux-liviano-ioscheduler.rules ]]; then
+    pass "Regla udev I/O scheduler 'bfq' instalada para HDDs"
+else
+    warn "Falta /etc/udev/rules.d/60-linux-liviano-ioscheduler.rules"
+fi
+
+if command -v lsblk >/dev/null 2>&1; then
+    while read -r blk_name blk_rota blk_rm blk_type; do
+        [[ "$blk_name" =~ ^sd[a-z]$ && "$blk_rota" == "1" && "$blk_rm" == "0" && "$blk_type" == "disk" ]] || continue
+        if [[ -r "/sys/block/${blk_name}/queue/scheduler" ]]; then
+            blk_sched="$(cat "/sys/block/${blk_name}/queue/scheduler")"
+            if grep -q '\[bfq\]' <<<"$blk_sched"; then
+                pass "HDD /dev/${blk_name} usando planificador I/O bfq"
+            else
+                warn "HDD /dev/${blk_name} no usa bfq (actual: ${blk_sched})"
+            fi
+        fi
+    done < <(lsblk -dno NAME,ROTA,RM,TYPE 2>/dev/null || true)
+fi
+
+if [[ -f /etc/tlp.d/10-notebook-liviana.conf ]] && grep -q '^DISK_SPINDOWN_TIMEOUT_ON_BAT="0 0"$' /etc/tlp.d/10-notebook-liviana.conf; then
+    pass "TLP evita spindown agresivo en batería (DISK_SPINDOWN_TIMEOUT_ON_BAT=\"0 0\")"
+else
+    warn "TLP podría apagar HDD en batería (revisar DISK_SPINDOWN_TIMEOUT_ON_BAT)"
+fi
+
+if [[ -f /etc/systemd/system/apt-daily.service.d/10-ac-only.conf ]] && grep -q '^IOSchedulingClass=idle$' /etc/systemd/system/apt-daily.service.d/10-ac-only.conf; then
+    pass "Tareas pesadas en AC corren con IOSchedulingClass=idle"
+else
+    warn "Falta IOSchedulingClass=idle en drop-in de apt-daily.service"
+fi
+
+if [[ -r /proc/swaps ]] && command -v lsblk >/dev/null 2>&1; then
+    while read -r sw_dev _; do
+        [[ "$sw_dev" == /* && "$sw_dev" != /dev/zram* ]] || continue
+        sw_src="$sw_dev"
+        if [[ ! -b "$sw_src" && -e "$sw_src" ]] && command -v df >/dev/null 2>&1; then
+            sw_src="$(df -P "$sw_src" 2>/dev/null | awk 'NR==2 {print $1}' || true)"
+        fi
+        [[ -n "$sw_src" && -b "$sw_src" ]] || continue
+        sw_pk="$(lsblk -no PKNAME "$sw_src" 2>/dev/null | head -n1 || true)"
+        [[ -n "$sw_pk" ]] || sw_pk="$(basename "$sw_src")"
+        if [[ "$(cat "/sys/block/${sw_pk}/queue/rotational" 2>/dev/null || echo "")" == "1" && "$(cat "/sys/block/${sw_pk}/removable" 2>/dev/null || echo "")" == "0" ]]; then
+            warn "Swap física activa en HDD (${sw_dev}); zRAM tiene prioridad 100, pero vigilá presión de RAM"
+        fi
+    done < <(tail -n +2 /proc/swaps)
+fi
+
 RAM_USED_MB="$(free -m | awk '/^Mem:/ {print $3}')"
 if [[ -n "$RAM_USED_MB" ]]; then
     if [[ "$RAM_USED_MB" -le 480 ]]; then

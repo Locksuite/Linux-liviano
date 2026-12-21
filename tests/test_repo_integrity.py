@@ -69,6 +69,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "config/xfce-windows-profile/xfconf/thunar.xml",
             "config/xfce-windows-profile/xfconf/thunar-volman.xml",
             "config/xorg-mouse.conf",
+            "config/udev-io-scheduler.rules",
             "config/udisks2-mount-options.conf",
             "panel-whitelist/whitelist_presets.py",
             "panel-whitelist/whitelist_core.py",
@@ -375,6 +376,26 @@ class TestRepoIntegrity(unittest.TestCase):
         phase06 = (REPO_ROOT / "scripts/06-seguridad-whitelist.sh").read_text(encoding="utf-8")
         self.assertNotIn("install_file \"${REPO_ROOT}/config/squid-logrotate.conf\" /etc/logrotate.d/squid-whitelist", phase06)
         self.assertIn("/etc/logrotate.d/squid", phase06)
+
+    def test_hdd_optimizations_invariants(self) -> None:
+        udev_txt = (REPO_ROOT / "config/udev-io-scheduler.rules").read_text(encoding="utf-8")
+        self.assertIn('ATTR{queue/rotational}=="1"', udev_txt)
+        self.assertIn('ATTR{removable}=="0"', udev_txt)
+        self.assertIn('KERNEL=="sd[a-z]"', udev_txt)
+        self.assertIn('ATTR{queue/scheduler}="bfq"', udev_txt)
+
+        tlp_txt = (REPO_ROOT / "config/tlp-notebook.conf").read_text(encoding="utf-8")
+        self.assertIn('DISK_APM_LEVEL_ON_BAT="192 192"', tlp_txt)
+        self.assertIn('DISK_SPINDOWN_TIMEOUT_ON_BAT="0 0"', tlp_txt)
+
+        phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
+        self.assertIn("60-linux-liviano-ioscheduler.rules", phase01)
+        self.assertIn("configure_hdd_io_scheduler", phase01)
+        self.assertIn("warn_hdd_swap_if_present", phase01)
+        self.assertIn('opts.append("commit=30")', phase01)
+        self.assertIn('if parts[2] == "ext4"', phase01)
+        self.assertIn("Nice=19", phase01)
+        self.assertIn("IOSchedulingClass=idle", phase01)
 
 
 if __name__ == "__main__":
