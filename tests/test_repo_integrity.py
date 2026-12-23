@@ -79,6 +79,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "config/mpv.conf",
             "config/qalculate-offline.cfg",
             "config/polkit-linux-liviano-maint.policy",
+            "config/polkit-linux-liviano-installer.policy",
             "tools/ui_theme.py",
             "tools/config_mouse.py",
             "tools/config-mouse.desktop",
@@ -86,6 +87,10 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/estado-sistema.desktop",
             "tools/chequeo_salud.py",
             "tools/chequeo-salud.desktop",
+            "tools/instalar_en_disco_core.py",
+            "tools/instalar_en_disco.py",
+            "tools/instalar-en-disco.desktop",
+            "tools/linux_liviano_install_disk.sh",
             "tools/sha256_check.py",
             "tools/sha256-check.sh",
             "tools/sha256-check.desktop",
@@ -230,7 +235,11 @@ class TestRepoIntegrity(unittest.TestCase):
             self.assertIn(port, nft_text)
 
     def test_polkit_policy_invariants(self) -> None:
-        for rel in ("config/polkit-whitelist-manager.policy", "config/polkit-linux-liviano-maint.policy"):
+        for rel in (
+            "config/polkit-whitelist-manager.policy",
+            "config/polkit-linux-liviano-maint.policy",
+            "config/polkit-linux-liviano-installer.policy",
+        ):
             with self.subTest(policy=rel):
                 polkit_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn("org.freedesktop.policykit.exec.allow_gui", polkit_text)
@@ -325,6 +334,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/config-mouse.desktop",
             "tools/estado-sistema.desktop",
             "tools/herramientas-archivos.desktop",
+            "tools/instalar-en-disco.desktop",
             "tools/paquetes-offline.desktop",
             "tools/rescate-discos.desktop",
             "tools/sha256-check.desktop",
@@ -426,6 +436,31 @@ class TestRepoIntegrity(unittest.TestCase):
         cs_txt = (REPO_ROOT / "tools/chequeo_salud.py").read_text(encoding="utf-8")
         self.assertNotIn("smartctl -t ", cs_txt)
         self.assertIn("linux-liviano-maint", cs_txt)
+
+    def test_offline_usb_installer_invariants(self) -> None:
+        phase08 = (REPO_ROOT / "scripts/08-portable-usb.sh").read_text(encoding="utf-8")
+        self.assertIn("rsync", phase08)
+        self.assertIn("install_offline_disk_installer", phase08)
+        self.assertIn("install_safe_video_grub_entry", phase08)
+        self.assertIn("15_linux_liviano_safe_video", phase08)
+        self.assertIn("nouveau.modeset=0", phase08)
+        self.assertIn("GRUB_TIMEOUT=4", phase08)
+
+        backend = (REPO_ROOT / "tools/linux_liviano_install_disk.sh").read_text(encoding="utf-8")
+        self.assertIn("set -euo pipefail", backend)
+        self.assertIn("detect_boot_disk", backend)
+        self.assertIn("chpasswd", backend)
+        self.assertIn("40_custom", backend)
+        self.assertIn("commit=30", backend)
+        self.assertIn("nouveau.modeset=0", backend)
+
+        phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
+        self.assertIn("configure_legacy_nvidia_safe_video", phase01)
+        self.assertIn("nouveau.modeset=0", phase01)
+
+        desktop = (REPO_ROOT / "tools/instalar-en-disco.desktop").read_text(encoding="utf-8")
+        self.assertIn("Exec=pkexec /usr/local/bin/instalar-en-disco", desktop)
+        self.assertIn("StartupNotify=false", desktop)
 
 
 if __name__ == "__main__":

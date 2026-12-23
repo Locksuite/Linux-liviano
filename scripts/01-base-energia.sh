@@ -237,6 +237,51 @@ EOF
     log_ok "Tareas pesadas restringidas a AC con prioridad I/O idle (apt-daily, plocate, fstrim)."
 }
 
+configure_legacy_nvidia_safe_video() {
+    if ! command -v lspci >/dev/null 2>&1 || [[ ! -f /etc/default/grub ]]; then
+        return 0
+    fi
+    local gpu_line
+    gpu_line="$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' | grep -iE 'nvidia|10de:' | grep -iE 'c51|geforce go 6|geforce 6|geforce go 7|geforce 7|mcp61|mcp67|mcp73|mcp77|mcp79' | head -n 1 || true)"
+    if [[ -z "$gpu_line" ]]; then
+        return 0
+    fi
+    if grep -q 'nouveau\.modeset=0' /etc/default/grub; then
+        log_ok "GPU NVIDIA antigua detectada; nouveau.modeset=0 ya está configurado en /etc/default/grub."
+        return 0
+    fi
+
+    backup_file /etc/default/grub
+    python3 - /etc/default/grub <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+out = []
+found = False
+for ln in lines:
+    m = re.match(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"\s*$', ln)
+    if m:
+        found = True
+        params = m.group(1).strip()
+        if "nouveau.modeset=0" not in params.split():
+            params = f"{params} nouveau.modeset=0".strip()
+        out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{params}"')
+    else:
+        out.append(ln)
+if not found:
+    out.append('GRUB_CMDLINE_LINUX_DEFAULT="quiet nouveau.modeset=0"')
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+
+    if command -v update-grub >/dev/null 2>&1; then
+        update-grub >/dev/null 2>&1 || log_warn "update-grub reportó advertencias tras agregar nouveau.modeset=0."
+    fi
+    log_ok "GPU NVIDIA antigua detectada (${gpu_line}): nouveau.modeset=0 activado para evitar congelamientos."
+}
+
 main() {
     require_root
     require_debian_amd64
@@ -255,6 +300,7 @@ main() {
 
     install_microcode_and_firmware
     install_gpu_vaapi_and_thermald
+    configure_legacy_nvidia_safe_video
 
     backup_file /etc/systemd/zram-generator.conf
     install_file "${REPO_ROOT}/config/zram-generator.conf" /etc/systemd/zram-generator.conf 0644

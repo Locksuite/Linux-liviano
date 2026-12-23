@@ -22,6 +22,7 @@ import chequeo_salud  # noqa: E402
 import compartir_wifi  # noqa: E402
 import estado_sistema  # noqa: E402
 import herramientas_archivos  # noqa: E402
+import instalar_en_disco_core  # noqa: E402
 import selector_simbolos  # noqa: E402
 import sha256_check  # noqa: E402
 import whitelist_core  # noqa: E402
@@ -1701,6 +1702,220 @@ class TestChequeoSalud(unittest.TestCase):
         self.assertIn("overall_status", payload)
         self.assertIn("checks", payload)
         self.assertIn("batteries", payload)
+
+
+class TestOfflineDiskInstaller(unittest.TestCase):
+    def test_parse_lsblk_disks_filters_boot_usb_small_and_virtual(self) -> None:
+        import json
+
+        sample = json.dumps(
+            {
+                "blockdevices": [
+                    {
+                        "name": "sda",
+                        "path": "/dev/sda",
+                        "size": 160 * 1024 ** 3,
+                        "model": "Hitachi HTS542516",
+                        "tran": "sata",
+                        "rm": False,
+                        "rota": True,
+                        "type": "disk",
+                        "hotplug": False,
+                    },
+                    {
+                        "name": "sdb",
+                        "path": "/dev/sdb",
+                        "size": 32 * 1024 ** 3,
+                        "model": "Pendrive USB",
+                        "tran": "usb",
+                        "rm": True,
+                        "rota": False,
+                        "type": "disk",
+                        "hotplug": True,
+                    },
+                    {
+                        "name": "sdc",
+                        "path": "/dev/sdc",
+                        "size": 64 * 1024 ** 3,
+                        "model": "Boot Disk",
+                        "tran": "sata",
+                        "rm": False,
+                        "rota": False,
+                        "type": "disk",
+                        "hotplug": False,
+                    },
+                    {
+                        "name": "nvme0n1",
+                        "path": "/dev/nvme0n1",
+                        "size": 256 * 1024 ** 3,
+                        "model": "WD Blue SN570",
+                        "tran": "nvme",
+                        "rm": False,
+                        "rota": False,
+                        "type": "disk",
+                        "hotplug": False,
+                    },
+                    {
+                        "name": "sdd",
+                        "path": "/dev/sdd",
+                        "size": 4 * 1024 ** 3,
+                        "model": "Tiny",
+                        "tran": "sata",
+                        "rm": False,
+                        "rota": False,
+                        "type": "disk",
+                        "hotplug": False,
+                    },
+                    {
+                        "name": "loop0",
+                        "path": "/dev/loop0",
+                        "size": 20 * 1024 ** 3,
+                        "model": "",
+                        "tran": None,
+                        "rm": False,
+                        "rota": False,
+                        "type": "loop",
+                        "hotplug": False,
+                    },
+                    {
+                        "name": "zram0",
+                        "path": "/dev/zram0",
+                        "size": 20 * 1024 ** 3,
+                        "model": "",
+                        "tran": None,
+                        "rm": False,
+                        "rota": False,
+                        "type": "disk",
+                        "hotplug": False,
+                    },
+                ]
+            }
+        )
+
+        disks = instalar_en_disco_core.parse_lsblk_disks(sample, boot_disk="/dev/sdc", include_removable=False)
+        self.assertEqual([d.path for d in disks], ["/dev/nvme0n1", "/dev/sda"])
+        self.assertEqual(disks[0].media_type, "SSD/NVMe")
+        self.assertEqual(disks[1].media_type, "HDD")
+
+        disks_with_usb = instalar_en_disco_core.parse_lsblk_disks(sample, boot_disk="/dev/sdc", include_removable=True)
+        self.assertEqual([d.path for d in disks_with_usb], ["/dev/nvme0n1", "/dev/sda", "/dev/sdb"])
+
+    def test_partition_path_and_nvidia_detection(self) -> None:
+        self.assertEqual(instalar_en_disco_core.partition_path_for("/dev/sda", 3), "/dev/sda3")
+        self.assertEqual(instalar_en_disco_core.partition_path_for("/dev/nvme0n1", 2), "/dev/nvme0n1p2")
+        self.assertEqual(instalar_en_disco_core.partition_path_for("/dev/mmcblk0", 1), "/dev/mmcblk0p1")
+
+        flag_c51, reason_c51 = instalar_en_disco_core.detect_legacy_nvidia_gpu(
+            lspci_text="00:05.0 VGA compatible controller [0300]: NVIDIA Corporation C51 [GeForce Go 6100] [10de:0247] (rev a2)",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz root=UUID=123 ro quiet",
+        )
+        self.assertTrue(flag_c51)
+        self.assertIn("NVIDIA", reason_c51)
+
+        flag_cmd, _ = instalar_en_disco_core.detect_legacy_nvidia_gpu(
+            lspci_text="",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz quiet nouveau.modeset=0",
+        )
+        self.assertTrue(flag_cmd)
+
+        flag_intel, _ = instalar_en_disco_core.detect_legacy_nvidia_gpu(
+            lspci_text="00:02.0 VGA compatible controller: Intel Corporation HD Graphics 4000 (rev 09)",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz ro quiet",
+        )
+        self.assertFalse(flag_intel)
+
+    def test_validations_fstab_and_command_hides_password(self) -> None:
+        ok, _ = instalar_en_disco_core.validate_admin_password("clave123", "clave123")
+        self.assertTrue(ok)
+        self.assertFalse(instalar_en_disco_core.validate_admin_password("123", "123")[0])
+        self.assertFalse(instalar_en_disco_core.validate_admin_password("clave1", "clave2")[0])
+        self.assertFalse(instalar_en_disco_core.validate_admin_password("clave\n1", "clave\n1")[0])
+
+        disk = instalar_en_disco_core.DiskInfo(
+            path="/dev/sda",
+            name="sda",
+            size_bytes=160 * 1024 ** 3,
+            model="Hitachi",
+            transport="sata",
+            removable=False,
+            rotational=True,
+        )
+        self.assertTrue(instalar_en_disco_core.validate_target_disk("/dev/sda", "/dev/sdb", [disk])[0])
+        self.assertFalse(instalar_en_disco_core.validate_target_disk("/dev/sda", "/dev/sda", [disk])[0])
+        self.assertFalse(instalar_en_disco_core.validate_target_disk("/dev/sda;rm", "/dev/sdb", [disk])[0])
+
+        fstab = instalar_en_disco_core.generate_target_fstab("ROOT-1234", "ESP-5678")
+        self.assertIn("UUID=ROOT-1234\t/\text4\tnoatime,commit=30,errors=remount-ro", fstab)
+        self.assertIn("UUID=ESP-5678\t/boot/efi\tvfat\tumask=0077,nofail", fstab)
+
+        preset = instalar_en_disco_core.get_region_preset("ar")
+        cmd = instalar_en_disco_core.build_install_command(
+            "/usr/local/sbin/linux-liviano-install-disk.sh",
+            "/dev/sda",
+            preset,
+            "administrador",
+            safe_video=True,
+            dry_run=True,
+        )
+        self.assertIn("--safe-video", cmd)
+        self.assertIn("1", cmd)
+        self.assertIn("--dry-run", cmd)
+        self.assertNotIn("MiSuperClaveSecreta", " ".join(cmd))
+
+    def test_backend_dry_run_via_stdin(self) -> None:
+        backend = REPO_ROOT / "tools" / "linux_liviano_install_disk.sh"
+        proc = subprocess.run(
+            [
+                "bash",
+                str(backend),
+                "--disk",
+                "/dev/sda",
+                "--locale",
+                "es_AR.UTF-8",
+                "--timezone",
+                "America/Argentina/Buenos_Aires",
+                "--kbd",
+                "latam",
+                "--lat",
+                "-34.60",
+                "--lon",
+                "-58.38",
+                "--user",
+                "administrador",
+                "--safe-video",
+                "1",
+                "--dry-run",
+            ],
+            input="MiClaveSecreta99\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("PROGRESS:100:", proc.stdout)
+        self.assertIn("safe_video=1", proc.stdout)
+        self.assertNotIn("MiClaveSecreta99", proc.stdout)
+        self.assertNotIn("MiClaveSecreta99", proc.stderr)
+
+    def test_installer_gui_smoke(self) -> None:
+        import os
+
+        if not os.environ.get("DISPLAY"):
+            self.skipTest("Sin DISPLAY para smoke test Tkinter")
+        import tkinter as tk
+        import instalar_en_disco
+
+        root = tk.Tk()
+        try:
+            app = instalar_en_disco.InstallerApp(root, dry_run=True)
+            root.update_idletasks()
+            root.update()
+            self.assertEqual(str(app.region_combo.cget("state")), "readonly")
+            self.assertIn("Argentina", app.region_var.get())
+            self.assertGreater(root.winfo_width(), 400)
+            self.assertGreater(root.winfo_height(), 300)
+        finally:
+            root.destroy()
 
 
 if __name__ == "__main__":

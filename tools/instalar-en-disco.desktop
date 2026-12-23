@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Instalar Linux-liviano en esta PC
+Comment=Copiar el sistema completo desde el pendrive al disco interno (100% sin internet)
+Exec=pkexec /usr/local/bin/instalar-en-disco
+Icon=system-software-install
+Terminal=false
+Categories=System;Settings;
+StartupNotify=false
+Keywords=instalar;disco;offline;usb;pendrive;

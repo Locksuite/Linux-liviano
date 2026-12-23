@@ -44,7 +44,7 @@ install_portable_packages() {
     local pkg
     for pkg in \
         grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed \
-        efibootmgr dosfstools parted gdisk cloud-guest-utils e2fsprogs; do
+        efibootmgr dosfstools parted gdisk cloud-guest-utils e2fsprogs rsync; do
         if apt_pkg_available "$pkg"; then
             boot_pkgs+=("$pkg")
         fi
@@ -240,6 +240,104 @@ verify_signed_binary() {
     fi
 }
 
+install_offline_disk_installer() {
+    log_info "Instalando asistente gráfico 100% offline para clonar el pendrive al disco interno..."
+    install_file "${REPO_ROOT}/tools/instalar_en_disco_core.py" /usr/local/lib/linux-liviano/instalar_en_disco_core.py 0644
+    install_file "${REPO_ROOT}/tools/instalar_en_disco.py" /usr/local/bin/instalar-en-disco 0755
+    install_file "${REPO_ROOT}/tools/linux_liviano_install_disk.sh" /usr/local/sbin/linux-liviano-install-disk.sh 0755
+    install_file "${REPO_ROOT}/config/polkit-linux-liviano-installer.policy" /usr/share/polkit-1/actions/org.local.linux-liviano-installer.policy 0644
+    install_file "${REPO_ROOT}/tools/instalar-en-disco.desktop" /usr/share/applications/instalar-en-disco.desktop 0644
+
+    # Acceso directo visible en el escritorio del usuario con auto-login y en /etc/skel
+    local target_user=""
+    if [[ -f /etc/lightdm/lightdm.conf.d/50-autologin.conf ]]; then
+        target_user="$(awk -F= '/^autologin-user=/ {print $2; exit}' /etc/lightdm/lightdm.conf.d/50-autologin.conf | tr -d '[:space:]' || true)"
+    fi
+
+    mkdir -p /etc/skel/Escritorio
+    install_file "${REPO_ROOT}/tools/instalar-en-disco.desktop" /etc/skel/Escritorio/instalar-en-disco.desktop 0755
+
+    if [[ -n "$target_user" ]] && id "$target_user" >/dev/null 2>&1; then
+        local home_dir
+        home_dir="$(user_home "$target_user")"
+        local desk_dir
+        for desk_dir in "${home_dir}/Escritorio" "${home_dir}/Desktop"; do
+            if [[ -d "$desk_dir" || "$desk_dir" == "${home_dir}/Escritorio" ]]; then
+                mkdir -p "$desk_dir"
+                install_file "${REPO_ROOT}/tools/instalar-en-disco.desktop" "${desk_dir}/instalar-en-disco.desktop" 0755
+                chown -R "${target_user}:${target_user}" "$desk_dir" || true
+            fi
+        done
+    fi
+
+    date -u '+%Y-%m-%dT%H:%M:%SZ' > /etc/linux-liviano-live-usb
+    chmod 0644 /etc/linux-liviano-live-usb
+    log_ok "Instalador gráfico offline instalado en menú Inicio y Escritorio."
+}
+
+install_safe_video_grub_entry() {
+    cat > /etc/grub.d/15_linux_liviano_safe_video <<'EOF'
+#!/bin/sh
+set -e
+
+ROOT_UUID="__ROOT_UUID__"
+latest_kernel="$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1 || true)"
+if [ -z "$latest_kernel" ]; then
+    exit 0
+fi
+kver="${latest_kernel#/boot/vmlinuz-}"
+initrd_file="/boot/initrd.img-${kver}"
+
+cat <<ENTRY
+menuentry 'Linux-liviano (Modo Video Seguro — PCs viejas / NVIDIA)' --unrestricted {
+    load_video
+    insmod gzio
+    insmod part_gpt
+    insmod ext2
+    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
+    echo 'Cargando kernel en Modo Video Seguro (nouveau.modeset=0)...'
+    linux /boot/vmlinuz-${kver} root=UUID=${ROOT_UUID} ro quiet nomodeset nouveau.modeset=0
+ENTRY
+if [ -f "$initrd_file" ]; then
+    cat <<INITRD
+    initrd /boot/initrd.img-${kver}
+INITRD
+fi
+cat <<ENDENTRY
+}
+ENDENTRY
+EOF
+    sed -i "s/__ROOT_UUID__/${ROOT_UUID}/g" /etc/grub.d/15_linux_liviano_safe_video
+    chmod 0755 /etc/grub.d/15_linux_liviano_safe_video
+    chown root:root /etc/grub.d/15_linux_liviano_safe_video
+
+    # Dar tiempo en el pendrive para elegir Modo Video Seguro en PCs viejas
+    if [[ -f /etc/default/grub ]]; then
+        python3 - /etc/default/grub <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+pattern = re.compile(r'^#?\s*GRUB_TIMEOUT=.*$')
+out = []
+replaced = False
+for ln in lines:
+    if pattern.match(ln):
+        if not replaced:
+            out.append("GRUB_TIMEOUT=4")
+            replaced = True
+    else:
+        out.append(ln)
+if not replaced:
+    out.append("GRUB_TIMEOUT=4")
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+    fi
+    log_ok "Entrada GRUB 'Modo Video Seguro' agregada y GRUB_TIMEOUT=4 en pendrive USB."
+}
+
 install_dual_grub() {
     log_info "Instalando GRUB Legacy BIOS (i386-pc) en ${TARGET_DISK}..."
     grub-install --target=i386-pc --recheck "$TARGET_DISK"
@@ -272,6 +370,8 @@ install_dual_grub() {
     printf '%s\n' "$stub_cfg" > "${deb_efi_dir}/grub.cfg"
     chmod 0644 "${boot_efi_dir}/grub.cfg" "${deb_efi_dir}/grub.cfg"
 
+    install_safe_video_grub_entry
+
     log_info "Regenerando /boot/grub/grub.cfg..."
     update-grub
     chmod 0600 /boot/grub/grub.cfg
@@ -294,6 +394,7 @@ main() {
     configure_partitions_and_fstab
     configure_initramfs_and_flash_tuning
     install_growroot_service
+    install_offline_disk_installer
     install_dual_grub
 
     log_ok "Fase 8 portable USB completada."

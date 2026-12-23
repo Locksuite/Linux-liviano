@@ -81,3 +81,21 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 - **Paquetes Sin Internet (Inicio → Paquetes Sin Internet (.deb)):** permite instalar archivos `.deb` guardados en `~/paquetes-offline/` o generar pedidos `.sig` con **`apt-offline`** para actualizar desde otra PC vía pendrive.
 - **En caso de emergencia en el arranque:** si necesitás editar parámetros de **GRUB**, presioná `e` en el menú de arranque e ingresá el usuario `admin` y la contraseña secreta de administrador.
 - **Recomendación física adicional:** configurá también una contraseña de supervisor en el BIOS/UEFI de la notebook y desactivá el arranque libre desde USB.
+
+---
+
+## 6. Instalar Linux-liviano en una PC desde el Pendrive (100% Sin Internet)
+
+Cuando el pendrive portable fue preparado con `scripts/08-portable-usb.sh`, podés instalar todo el sistema en cualquier PC/notebook `amd64` sin escribir comandos ni necesitar internet:
+
+1. **Iniciá desde el pendrive** (tecla `F12`, `Esc`, `F9` o `F2` según la marca).
+   - *Si la pantalla se ve con rayas o se congela (típico en notebooks viejas con NVIDIA GeForce Go 6100/C51):* elegí en el menú de arranque **«Linux-liviano (Modo Video Seguro — PCs viejas / NVIDIA)»**.
+2. Ya en el escritorio, abrí **«Instalar Linux-liviano en esta PC»** desde el **Escritorio** o el menú Inicio e ingresá la clave `root` del pendrive.
+3. En la ventana única elegí:
+   - **Idioma, región y teclado** (por defecto Argentina / `latam`).
+   - **Disco interno destino** (el pendrive queda oculto y protegido automáticamente).
+   - **Contraseña secreta de administrador** (se aplica a `root`, Lista Blanca y GRUB).
+   - **Modo Video Seguro** (se marca solo si detecta una GPU NVIDIA antigua).
+4. Tocá **Instalar en esta PC**, confirmá y esperá a que la barra llegue al **100%**.
+5. Hacé clic en **Reiniciar ahora**, retirá el pendrive cuando se apague la pantalla y la PC ya arrancará sola desde el disco interno con todo listo.
+
