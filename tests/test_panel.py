@@ -14,6 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "panel-whitelist"))
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import actualizar_sistema_core  # noqa: E402
 import asistente_core  # noqa: E402
 import buscador_contenido  # noqa: E402
 import calendario_hebreo  # noqa: E402
@@ -1824,6 +1825,26 @@ class TestOfflineDiskInstaller(unittest.TestCase):
         )
         self.assertFalse(flag_intel)
 
+        rec_c51, param_c51, _ = instalar_en_disco_core.detect_safe_video_recommendation(
+            lspci_text="00:05.0 VGA compatible controller: NVIDIA Corporation C51 [GeForce Go 6100] [10de:0247]",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz quiet nomodeset",
+        )
+        self.assertTrue(rec_c51)
+        self.assertEqual(param_c51, "nouveau.modeset=0")
+
+        rec_nomodeset, param_nomodeset, _ = instalar_en_disco_core.detect_safe_video_recommendation(
+            lspci_text="00:02.0 VGA compatible controller: Intel Corporation Iris Xe",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz quiet nomodeset",
+        )
+        self.assertTrue(rec_nomodeset)
+        self.assertEqual(param_nomodeset, "nomodeset")
+
+        rec_modern, _, _ = instalar_en_disco_core.detect_safe_video_recommendation(
+            lspci_text="01:00.0 VGA compatible controller: NVIDIA Corporation GA107 [GeForce RTX 3050] (rev a1)",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz ro quiet",
+        )
+        self.assertFalse(rec_modern)
+
     def test_validations_fstab_and_command_hides_password(self) -> None:
         ok, _ = instalar_en_disco_core.validate_admin_password("clave123", "clave123")
         self.assertTrue(ok)
@@ -1912,6 +1933,135 @@ class TestOfflineDiskInstaller(unittest.TestCase):
             root.update()
             self.assertEqual(str(app.region_combo.cget("state")), "readonly")
             self.assertIn("Argentina", app.region_var.get())
+            self.assertGreater(root.winfo_width(), 400)
+            self.assertGreater(root.winfo_height(), 300)
+        finally:
+            root.destroy()
+
+
+class TestSystemUpdater(unittest.TestCase):
+    def test_semver_compare_and_validation(self) -> None:
+        self.assertEqual(actualizar_sistema_core.parse_semver("1.18.0"), (1, 18, 0))
+        self.assertEqual(actualizar_sistema_core.parse_semver("v2.1"), (2, 1, 0))
+
+        self.assertTrue(actualizar_sistema_core.validate_repo_and_branch("Locksuite/Linux-liviano", "main")[0])
+        self.assertFalse(actualizar_sistema_core.validate_repo_and_branch("../evil/repo", "main")[0])
+        self.assertFalse(actualizar_sistema_core.validate_repo_and_branch("owner/repo", "../bad")[0])
+
+        inst = actualizar_sistema_core.InstalledVersion(version="1.18.0", commit="abcdef1")
+        rem_newer = actualizar_sistema_core.RemoteReleaseInfo(
+            version="1.19.0", commit="1234567", tarball_url="https://example.invalid/a.tar.gz"
+        )
+        self.assertTrue(actualizar_sistema_core.compare_versions(inst, rem_newer)[0])
+
+        rem_same_ver_new_sha = actualizar_sistema_core.RemoteReleaseInfo(
+            version="1.18.0", commit="9999999", tarball_url="https://example.invalid/b.tar.gz"
+        )
+        self.assertTrue(actualizar_sistema_core.compare_versions(inst, rem_same_ver_new_sha)[0])
+
+        rem_same = actualizar_sistema_core.RemoteReleaseInfo(
+            version="1.18.0", commit="abcdef123456", tarball_url="https://example.invalid/c.tar.gz"
+        )
+        self.assertFalse(actualizar_sistema_core.compare_versions(inst, rem_same)[0])
+
+    def test_safe_extract_archive_blocks_traversal_and_symlinks(self) -> None:
+        import io
+        import tarfile
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+
+            # Valid tar.gz
+            ok_tar = tdir / "ok.tar.gz"
+            with tarfile.open(ok_tar, "w:gz") as tf:
+                data = b"1.18.0\n"
+                info = tarfile.TarInfo("Linux-liviano-main/VERSION")
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            extracted = actualizar_sistema_core.safe_extract_archive(ok_tar, tdir / "out_ok")
+            self.assertEqual((extracted / "VERSION").read_text(encoding="utf-8").strip(), "1.18.0")
+
+            # Valid zip
+            ok_zip = tdir / "ok.zip"
+            with zipfile.ZipFile(ok_zip, "w") as zf:
+                zf.writestr("Linux-liviano-main/VERSION", "1.18.0\n")
+            extracted_z = actualizar_sistema_core.safe_extract_archive(ok_zip, tdir / "out_zip")
+            self.assertEqual((extracted_z / "VERSION").read_text(encoding="utf-8").strip(), "1.18.0")
+
+            # Traversal tar
+            evil_tar = tdir / "evil.tar.gz"
+            with tarfile.open(evil_tar, "w:gz") as tf:
+                data = b"pwn"
+                info = tarfile.TarInfo("../evil.txt")
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            with self.assertRaises(ValueError):
+                actualizar_sistema_core.safe_extract_archive(evil_tar, tdir / "out_evil")
+
+            # Symlink escape tar
+            sym_tar = tdir / "sym.tar.gz"
+            with tarfile.open(sym_tar, "w:gz") as tf:
+                info = tarfile.TarInfo("pkg/escape")
+                info.type = tarfile.SYMTYPE
+                info.linkname = "../../etc/passwd"
+                tf.addfile(info)
+            with self.assertRaises(ValueError):
+                actualizar_sistema_core.safe_extract_archive(sym_tar, tdir / "out_sym")
+
+            # Traversal zip
+            evil_zip = tdir / "evil.zip"
+            with zipfile.ZipFile(evil_zip, "w") as zf:
+                zf.writestr("../escape.txt", "pwn")
+            with self.assertRaises(ValueError):
+                actualizar_sistema_core.safe_extract_archive(evil_zip, tdir / "out_evil_zip")
+
+    def test_bundle_roundtrip_and_backend_dry_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "linux-liviano-update.tar.gz"
+            actualizar_sistema_core.create_offline_bundle(REPO_ROOT, bundle)
+            self.assertTrue(bundle.is_file())
+            self.assertGreater(bundle.stat().st_size, 10_000)
+
+            extracted = actualizar_sistema_core.safe_extract_archive(bundle, Path(tmp) / "ext")
+            ok, err = actualizar_sistema_core.validate_update_tree(extracted)
+            self.assertTrue(ok, msg=err)
+
+            backend = REPO_ROOT / "tools" / "linux_liviano_update.sh"
+            proc_dir = subprocess.run(
+                ["bash", str(backend), "--from-dir", str(REPO_ROOT), "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_dir.returncode, 0, msg=proc_dir.stderr)
+            self.assertIn("PROGRESS:100:", proc_dir.stdout)
+            self.assertIn("DRY_RUN", proc_dir.stdout)
+
+            proc_arc = subprocess.run(
+                ["bash", str(backend), "--from-archive", str(bundle), "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_arc.returncode, 0, msg=proc_arc.stderr)
+            self.assertIn("PROGRESS:100:", proc_arc.stdout)
+            self.assertIn("new_version=1.18.0", proc_arc.stdout)
+
+    def test_updater_gui_smoke(self) -> None:
+        import os
+
+        if not os.environ.get("DISPLAY"):
+            self.skipTest("Sin DISPLAY para smoke test Tkinter")
+        import tkinter as tk
+        import actualizar_sistema
+
+        root = tk.Tk()
+        try:
+            app = actualizar_sistema.UpdaterApp(root, dry_run=True)
+            root.update_idletasks()
+            root.update()
+            self.assertIn("Versión instalada:", app.current_ver_var.get())
             self.assertGreater(root.winfo_width(), 400)
             self.assertGreater(root.winfo_height(), 300)
         finally:

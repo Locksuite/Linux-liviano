@@ -242,6 +242,7 @@ verify_signed_binary() {
 
 install_offline_disk_installer() {
     log_info "Instalando asistente gráfico 100% offline para clonar el pendrive al disco interno..."
+    install_file "${REPO_ROOT}/tools/ui_theme.py" /usr/local/lib/linux-liviano/ui_theme.py 0644
     install_file "${REPO_ROOT}/tools/instalar_en_disco_core.py" /usr/local/lib/linux-liviano/instalar_en_disco_core.py 0644
     install_file "${REPO_ROOT}/tools/instalar_en_disco.py" /usr/local/bin/instalar-en-disco 0755
     install_file "${REPO_ROOT}/tools/linux_liviano_install_disk.sh" /usr/local/sbin/linux-liviano-install-disk.sh 0755
@@ -270,8 +271,24 @@ install_offline_disk_installer() {
         done
     fi
 
+    if [[ ! -f /etc/linux-liviano/version.json && -f "${REPO_ROOT}/tools/actualizar_sistema_core.py" && -f "${REPO_ROOT}/VERSION" ]]; then
+        mkdir -p /etc/linux-liviano
+        local repo_ver repo_commit
+        repo_ver="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
+        repo_commit="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
+        python3 "${REPO_ROOT}/tools/actualizar_sistema_core.py" \
+            --write-version "$repo_ver" \
+            --commit "$repo_commit" \
+            --source "portable-usb" \
+            --state /etc/linux-liviano/version.json >/dev/null 2>&1 || true
+    fi
+
     date -u '+%Y-%m-%dT%H:%M:%SZ' > /etc/linux-liviano-live-usb
     chmod 0644 /etc/linux-liviano-live-usb
+
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
     log_ok "Instalador gráfico offline instalado en menú Inicio y Escritorio."
 }
 
@@ -280,7 +297,10 @@ install_safe_video_grub_entry() {
 #!/bin/sh
 set -e
 
-ROOT_UUID="__ROOT_UUID__"
+ROOT_UUID="$(findmnt -no UUID / 2>/dev/null || true)"
+if [ -z "$ROOT_UUID" ]; then
+    ROOT_UUID="__ROOT_UUID__"
+fi
 latest_kernel="$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1 || true)"
 if [ -z "$latest_kernel" ]; then
     exit 0
@@ -289,7 +309,7 @@ kver="${latest_kernel#/boot/vmlinuz-}"
 initrd_file="/boot/initrd.img-${kver}"
 
 cat <<ENTRY
-menuentry 'Linux-liviano (Modo Video Seguro — PCs viejas / NVIDIA)' --unrestricted {
+menuentry 'Linux-liviano (Modo Video Seguro - PCs viejas / NVIDIA)' --unrestricted {
     load_video
     insmod gzio
     insmod part_gpt

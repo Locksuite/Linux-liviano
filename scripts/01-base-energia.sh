@@ -242,7 +242,7 @@ configure_legacy_nvidia_safe_video() {
         return 0
     fi
     local gpu_line
-    gpu_line="$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' | grep -iE 'nvidia|10de:' | grep -iE 'c51|geforce go 6|geforce 6|geforce go 7|geforce 7|mcp61|mcp67|mcp73|mcp77|mcp79' | head -n 1 || true)"
+    gpu_line="$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' | grep -iE 'nvidia|10de:' | grep -iE 'c51|geforce go 6|geforce 6|geforce go 7|geforce 7|geforce 8|geforce 9|mcp61|mcp67|mcp73|mcp77|mcp79|nv4[0-9a-e]|g7[0-3]|quadro nvs' | head -n 1 || true)"
     if [[ -z "$gpu_line" ]]; then
         return 0
     fi

@@ -1021,6 +1021,20 @@ CURATED_RECIPES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "ts_update_system",
+        "title": "Actualizar Linux-liviano sin volver a instalar (GitHub o USB)",
+        "keywords": "actualizar update actualizacion sistema mejoras version github usb tar zip parches sin reinstalar",
+        "body": (
+            "Abrí «Actualizar Linux-liviano» (pide clave root) para recibir mejoras desde GitHub (Locksuite/Linux-liviano) "
+            "o desde un paquete .tar.gz/.zip en tu pendrive USB. Actualiza el panel LockSuite, las herramientas y las configuraciones "
+            "con respaldo automático y SIN borrar tus archivos, lista blanca ni contraseñas."
+        ),
+        "actions": [
+            ("Abrir Actualizador (pide root)", "run_cmd", {"cmd": ["pkexec", "/usr/local/bin/actualizar-sistema"]}),
+            ("Abrir Paquetes Offline (.deb)", "run_cmd", {"cmd": ["paquetes-offline"]}),
+        ],
+    },
+    {
         "id": "ts_screen_capture",
         "title": "Cómo sacar captura de pantalla completa o de una zona",
         "keywords": "captura pantalla foto region recorte impr pant screenshooter",
@@ -1222,6 +1236,7 @@ APP_LAUNCH_ALIASES: list[tuple[tuple[str, ...], str, list[str], list[list[str]]]
     (("ocr", "extraer texto"), "OCR de Pantalla (Win+Shift+T)", ["ocr-captura", "--region"], []),
     (("sha256", "huella", "hash"), "Verificar Huella SHA-256", ["sha256-check"], []),
     (("paquetes offline", "deb", "apt-offline"), "Paquetes Sin Internet (.deb)", ["paquetes-offline"], []),
+    (("actualizar sistema", "actualizar linux liviano", "buscar actualizaciones", "actualizaciones"), "Actualizar Linux-liviano (pide root)", ["pkexec", "/usr/local/bin/actualizar-sistema"], [["paquetes-offline"]]),
     (("hardinfo", "info hardware", "hardware"), "Información de Hardware (Hardinfo2)", ["hardinfo2"], [["hardinfo"]]),
     (("arandr", "proyector", "monitor", "hdmi"), "Proyector y Pantallas (ARandR)", ["arandr"], []),
     (("baobab", "analizador disco"), "Analizador de Disco (Baobab)", ["baobab"], []),

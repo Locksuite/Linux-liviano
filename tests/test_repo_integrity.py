@@ -80,6 +80,8 @@ class TestRepoIntegrity(unittest.TestCase):
             "config/qalculate-offline.cfg",
             "config/polkit-linux-liviano-maint.policy",
             "config/polkit-linux-liviano-installer.policy",
+            "config/polkit-linux-liviano-updater.policy",
+            "VERSION",
             "tools/ui_theme.py",
             "tools/config_mouse.py",
             "tools/config-mouse.desktop",
@@ -91,6 +93,10 @@ class TestRepoIntegrity(unittest.TestCase):
             "tools/instalar_en_disco.py",
             "tools/instalar-en-disco.desktop",
             "tools/linux_liviano_install_disk.sh",
+            "tools/actualizar_sistema_core.py",
+            "tools/actualizar_sistema.py",
+            "tools/actualizar-sistema.desktop",
+            "tools/linux_liviano_update.sh",
             "tools/sha256_check.py",
             "tools/sha256-check.sh",
             "tools/sha256-check.desktop",
@@ -239,6 +245,7 @@ class TestRepoIntegrity(unittest.TestCase):
             "config/polkit-whitelist-manager.policy",
             "config/polkit-linux-liviano-maint.policy",
             "config/polkit-linux-liviano-installer.policy",
+            "config/polkit-linux-liviano-updater.policy",
         ):
             with self.subTest(policy=rel):
                 polkit_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
@@ -326,6 +333,7 @@ class TestRepoIntegrity(unittest.TestCase):
 
         for desk in (
             "tools/asistente-local.desktop",
+            "tools/actualizar-sistema.desktop",
             "tools/buscador-contenido.desktop",
             "tools/calendario-hebreo.desktop",
             "tools/centro-utilidades.desktop",
@@ -445,6 +453,9 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("15_linux_liviano_safe_video", phase08)
         self.assertIn("nouveau.modeset=0", phase08)
         self.assertIn("GRUB_TIMEOUT=4", phase08)
+        self.assertIn("update-desktop-database", phase08)
+        self.assertIn("tools/ui_theme.py", phase08)
+        self.assertNotIn("Modo Video Seguro — PCs viejas", phase08)
 
         backend = (REPO_ROOT / "tools/linux_liviano_install_disk.sh").read_text(encoding="utf-8")
         self.assertIn("set -euo pipefail", backend)
@@ -453,6 +464,13 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("40_custom", backend)
         self.assertIn("commit=30", backend)
         self.assertIn("nouveau.modeset=0", backend)
+        self.assertIn("GRUB_DISABLE_OS_PROBER", backend)
+        self.assertIn("timeshift.json", backend)
+        self.assertIn("machine-id", backend)
+        self.assertIn("-ne 24", backend)
+        self.assertIn("findmnt --verify", backend)
+        self.assertIn("update-desktop-database", backend)
+        self.assertIn("--safe-video-param", backend)
 
         phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
         self.assertIn("configure_legacy_nvidia_safe_video", phase01)
@@ -461,6 +479,38 @@ class TestRepoIntegrity(unittest.TestCase):
         desktop = (REPO_ROOT / "tools/instalar-en-disco.desktop").read_text(encoding="utf-8")
         self.assertIn("Exec=pkexec /usr/local/bin/instalar-en-disco", desktop)
         self.assertIn("StartupNotify=false", desktop)
+
+    def test_system_updater_invariants(self) -> None:
+        ver_txt = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertRegex(ver_txt, r"^\d+\.\d+\.\d+$")
+
+        phase05 = (REPO_ROOT / "scripts/05-dev-ia-respaldos.sh").read_text(encoding="utf-8")
+        self.assertIn("actualizar_sistema_core.py", phase05)
+        self.assertIn("/usr/local/bin/actualizar-sistema", phase05)
+        self.assertIn("/usr/local/sbin/linux-liviano-update.sh", phase05)
+        self.assertIn("polkit-linux-liviano-updater.policy", phase05)
+        self.assertIn("/etc/linux-liviano/version.json", phase05)
+
+        upd_sh = (REPO_ROOT / "tools/linux_liviano_update.sh").read_text(encoding="utf-8")
+        self.assertIn("set -euo pipefail", upd_sh)
+        self.assertIn("--noproxy", upd_sh)
+        self.assertIn("squid -k parse", upd_sh)
+        self.assertIn("nft -c -f", upd_sh)
+        self.assertIn("sshd -t", upd_sh)
+        self.assertIn("pre-update-", upd_sh)
+        self.assertIn("restore_file_from_backup", upd_sh)
+        self.assertNotIn("/etc/grub.d/40_custom", upd_sh)
+        self.assertNotIn("chpasswd", upd_sh)
+
+        cu_txt = (REPO_ROOT / "tools/centro_utilidades.py").read_text(encoding="utf-8")
+        self.assertIn("actualizar-sistema", cu_txt)
+
+        kb_txt = (REPO_ROOT / "tools/asistente_kb.py").read_text(encoding="utf-8")
+        self.assertIn("ts_update_system", kb_txt)
+
+        verify_txt = (REPO_ROOT / "tests/verify.sh").read_text(encoding="utf-8")
+        self.assertIn("actualizar-sistema", verify_txt)
+        self.assertIn("org.local.linux-liviano-updater.policy", verify_txt)
 
 
 if __name__ == "__main__":

@@ -94,6 +94,24 @@ PYEOF
     install_file "${REPO_ROOT}/tools/linux_liviano_maint.sh" /usr/local/bin/linux-liviano-maint 0755 root:root
     install_file "${REPO_ROOT}/config/polkit-linux-liviano-maint.policy" \
         /usr/share/polkit-1/actions/org.local.linux-liviano-maint.policy 0644 root:root
+    install_file "${REPO_ROOT}/tools/actualizar_sistema_core.py" /usr/local/lib/linux-liviano/actualizar_sistema_core.py 0644 root:root
+    install_file "${REPO_ROOT}/tools/actualizar_sistema.py" /usr/local/bin/actualizar-sistema 0755 root:root
+    install_file "${REPO_ROOT}/tools/linux_liviano_update.sh" /usr/local/sbin/linux-liviano-update.sh 0755 root:root
+    install_file "${REPO_ROOT}/tools/actualizar-sistema.desktop" /usr/share/applications/actualizar-sistema.desktop 0644 root:root
+    install_file "${REPO_ROOT}/config/polkit-linux-liviano-updater.policy" \
+        /usr/share/polkit-1/actions/org.local.linux-liviano-updater.policy 0644 root:root
+
+    if [[ -f "${REPO_ROOT}/VERSION" ]]; then
+        mkdir -p /etc/linux-liviano
+        local repo_ver repo_commit
+        repo_ver="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
+        repo_commit="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
+        python3 "${REPO_ROOT}/tools/actualizar_sistema_core.py" \
+            --write-version "$repo_ver" \
+            --commit "$repo_commit" \
+            --source "install" \
+            --state /etc/linux-liviano/version.json >/dev/null 2>&1 || true
+    fi
 
     mkdir -p "${home_dir}/paquetes-offline"
     chown -R "${TARGET_USER}:${TARGET_USER}" "${home_dir}/paquetes-offline"

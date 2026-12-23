@@ -32,8 +32,21 @@ LEGACY_NVIDIA_TOKENS = (
     "mcp73",
     "mcp77",
     "mcp79",
-    "nv4",
-    "g7",
+    "nv40",
+    "nv41",
+    "nv42",
+    "nv43",
+    "nv44",
+    "nv46",
+    "nv47",
+    "nv49",
+    "nv4b",
+    "nv4c",
+    "nv4e",
+    "g70",
+    "g71",
+    "g72",
+    "g73",
     "quadro nvs",
 )
 
@@ -327,21 +340,21 @@ def list_target_disks(include_removable: bool = False) -> tuple[list[DiskInfo], 
         return [], boot_disk
 
 
-def detect_legacy_nvidia_gpu(
+def detect_safe_video_recommendation(
     lspci_text: str | None = None,
     cmdline_text: str | None = None,
-) -> tuple[bool, str]:
-    """Detecta si conviene activar Modo Video Seguro (nouveau.modeset=0)."""
+) -> tuple[bool, str, str]:
+    """Detecta si conviene activar Modo Video Seguro y qué parámetro de kernel usar.
+
+    Retorna (recommended, kernel_param, reason), donde kernel_param es
+    'nouveau.modeset=0' o 'nomodeset'.
+    """
     if cmdline_text is None:
         cmdline_path = Path("/proc/cmdline")
         try:
             cmdline_text = cmdline_path.read_text(encoding="utf-8", errors="replace") if cmdline_path.is_file() else ""
         except OSError:
             cmdline_text = ""
-
-    cmd_lower = cmdline_text.lower()
-    if "nouveau.modeset=0" in cmd_lower or "nomodeset" in cmd_lower:
-        return True, "Arranque actual en Modo Video Seguro"
 
     if lspci_text is None:
         lspci_text = ""
@@ -371,9 +384,28 @@ def detect_legacy_nvidia_gpu(
             desc = line.split(":", 2)[-1].strip() if ":" in line else line.strip()
             if len(desc) > 64:
                 desc = desc[:61] + "..."
-            return True, f"GPU NVIDIA antigua detectada ({desc}) — recomendado para evitar pantalla con rayas"
+            return (
+                True,
+                "nouveau.modeset=0",
+                f"GPU NVIDIA antigua detectada ({desc}) — recomendado para evitar pantalla con rayas",
+            )
 
-    return False, ""
+    cmd_tokens = cmdline_text.lower().split()
+    if "nouveau.modeset=0" in cmd_tokens:
+        return True, "nouveau.modeset=0", "Arranque actual en Modo Video Seguro"
+    if "nomodeset" in cmd_tokens:
+        return True, "nomodeset", "Arranque actual en Modo Video Seguro (nomodeset)"
+
+    return False, "nouveau.modeset=0", ""
+
+
+def detect_legacy_nvidia_gpu(
+    lspci_text: str | None = None,
+    cmdline_text: str | None = None,
+) -> tuple[bool, str]:
+    """Wrapper compatible: detecta si conviene activar Modo Video Seguro."""
+    rec, _param, reason = detect_safe_video_recommendation(lspci_text=lspci_text, cmdline_text=cmdline_text)
+    return rec, reason
 
 
 def detect_autologin_user(conf_path: str = "/etc/lightdm/lightdm.conf.d/50-autologin.conf") -> str:
@@ -455,6 +487,7 @@ def build_install_command(
     target_user: str,
     safe_video: bool,
     dry_run: bool = False,
+    safe_video_param: str = "nouveau.modeset=0",
 ) -> list[str]:
     """Construye la lista de argumentos para el backend privilegiado SIN la contraseña."""
     cmd = [
@@ -476,6 +509,8 @@ def build_install_command(
         "--safe-video",
         "1" if safe_video else "0",
     ]
+    if safe_video and safe_video_param in ("nouveau.modeset=0", "nomodeset"):
+        cmd.extend(["--safe-video-param", safe_video_param])
     if dry_run:
         cmd.append("--dry-run")
     return cmd

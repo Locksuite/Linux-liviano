@@ -9,6 +9,7 @@ Consume 0 MB de RAM cuando está cerrado.
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -43,6 +44,7 @@ class InstallerApp:
         self.target_user = core.detect_autologin_user()
         self.disks: list[core.DiskInfo] = []
         self.boot_disk: str = ""
+        self.safe_video_param: str = "nouveau.modeset=0"
         self.installing = False
         self.install_done = False
 
@@ -323,7 +325,8 @@ class InstallerApp:
         self._on_region_changed()
         self._refresh_disks()
 
-        legacy, reason = core.detect_legacy_nvidia_gpu()
+        legacy, safe_param, reason = core.detect_safe_video_recommendation()
+        self.safe_video_param = safe_param
         self.safe_video_var.set(legacy)
         if reason:
             self.safe_video_note_var.set(reason)
@@ -331,6 +334,13 @@ class InstallerApp:
             self.safe_video_note_var.set(
                 "Si la pantalla se vio con rayas o se congeló al arrancar sin esta opción, marcala."
             )
+
+        if not self.dry_run and hasattr(os, "geteuid") and os.geteuid() != 0:
+            self.status_lbl.configure(fg=ui_theme.FG_ERR)
+            self.status_var.set(
+                "Permisos insuficientes: abrí el instalador desde el ícono del Escritorio o con pkexec /usr/local/bin/instalar-en-disco."
+            )
+            self.install_btn.configure(state=tk.DISABLED)
 
     def _selected_preset(self) -> core.RegionPreset:
         label = self.region_var.get()
@@ -445,6 +455,7 @@ class InstallerApp:
             self.target_user,
             bool(self.safe_video_var.get()),
             dry_run=self.dry_run,
+            safe_video_param=self.safe_video_param,
         )
 
         self.installing = True
@@ -461,8 +472,15 @@ class InstallerApp:
         )
         thread.start()
 
+    def _ui_call(self, fn: object, *args: object) -> None:
+        try:
+            self.root.after(0, fn, *args)  # type: ignore[arg-type]
+        except tk.TclError:
+            pass
+
     def _run_backend_thread(self, cmd: list[str], admin_password: str) -> None:
-        last_error = ""
+        explicit_error = ""
+        last_line = ""
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -496,23 +514,22 @@ class InstallerApp:
                         except ValueError:
                             pct = 0
                         msg = parts[2].strip()
-                        self.root.after(0, self._update_progress, pct, msg)
+                        self._ui_call(self._update_progress, pct, msg)
                 elif line.startswith("ERROR:"):
-                    last_error = line[6:].strip()
+                    explicit_error = line[6:].strip()
                 else:
-                    last_error = line
+                    last_line = line
 
             rc = proc.wait()
             if rc == 0:
-                self.root.after(0, self._on_install_success)
+                self._ui_call(self._on_install_success)
             else:
-                self.root.after(
-                    0,
+                self._ui_call(
                     self._on_install_error,
-                    last_error or f"El instalador terminó con código de error {rc}.",
+                    explicit_error or last_line or f"El instalador terminó con código de error {rc}.",
                 )
         except OSError as exc:
-            self.root.after(0, self._on_install_error, f"No se pudo ejecutar el instalador: {exc}")
+            self._ui_call(self._on_install_error, f"No se pudo ejecutar el instalador: {exc}")
 
     def _update_progress(self, pct: int, msg: str) -> None:
         self.progress_var.set(pct)
@@ -521,12 +538,13 @@ class InstallerApp:
     def _on_install_success(self) -> None:
         self.installing = False
         self.install_done = True
+        self.pw1_var.set("")
+        self.pw2_var.set("")
         self.progress_var.set(100)
         self.status_lbl.configure(fg=ui_theme.FG_OK)
         if self.dry_run:
             self.status_var.set("Simulación completada correctamente. No se modificó ningún disco.")
-            self.cancel_btn.configure(state=tk.NORMAL)
-            self.install_btn.configure(state=tk.NORMAL)
+            self._set_controls_enabled(True)
         else:
             self.status_var.set(
                 "¡Listo! Hacé clic en «Reiniciar ahora» y retirá el pendrive cuando se apague la pantalla."
@@ -543,6 +561,8 @@ class InstallerApp:
 
     def _on_install_error(self, msg: str) -> None:
         self.installing = False
+        self.pw1_var.set("")
+        self.pw2_var.set("")
         self.status_lbl.configure(fg=ui_theme.FG_ERR)
         self.status_var.set(f"Error: {msg}")
         self._set_controls_enabled(True)

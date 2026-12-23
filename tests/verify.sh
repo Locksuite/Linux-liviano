@@ -321,7 +321,7 @@ fi
 
 for bin in redshift fsearch geany mousepad timeshift galculator xclip whitelist-manager estado-sistema chequeo-salud sha256-check \
     selector-simbolos ocr-captura accion-archivo compartir-wifi toggle-touchpad config-mouse probar-camara linux-liviano-maint asistente-local \
-    centro-utilidades buscador-contenido herramientas-archivos calendario-hebreo rescate-discos paquetes-offline \
+    centro-utilidades buscador-contenido herramientas-archivos calendario-hebreo rescate-discos paquetes-offline actualizar-sistema \
     tesseract qrencode zbarimg ffmpeg pdfunite gs ncdu smartctl eject fsck.vfat \
     rg fdfind pdfgrep fzf fdupes dos2unix pandoc exiftool qpdf rsync htop inxi testdisk photorec; do
     if command -v "$bin" >/dev/null 2>&1; then
@@ -478,13 +478,20 @@ fi
 
 for polkit_file in \
     /usr/share/polkit-1/actions/org.local.whitelist-manager.policy \
-    /usr/share/polkit-1/actions/org.local.linux-liviano-maint.policy; do
+    /usr/share/polkit-1/actions/org.local.linux-liviano-maint.policy \
+    /usr/share/polkit-1/actions/org.local.linux-liviano-updater.policy; do
     if [[ -f "$polkit_file" ]] && grep -q 'org.freedesktop.policykit.exec.allow_gui' "$polkit_file" && grep -q '<allow_active>auth_admin</allow_active>' "$polkit_file"; then
         pass "Política Polkit válida (allow_gui + auth_admin): $(basename "$polkit_file")"
     else
         fail "Política Polkit inválida o faltante: $polkit_file"
     fi
 done
+
+if [[ -x /usr/local/bin/actualizar-sistema && -x /usr/local/sbin/linux-liviano-update.sh && -f /etc/linux-liviano/version.json ]]; then
+    pass "Actualizador in-place instalado (actualizar-sistema + backend + version.json)"
+else
+    warn "Falta algún componente del actualizador in-place o /etc/linux-liviano/version.json"
+fi
 
 if [[ -f /etc/timeshift/timeshift.json ]] && python3 - /etc/timeshift/timeshift.json <<'PYEOF'
 import json, sys

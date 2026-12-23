@@ -16,12 +16,14 @@ REDSHIFT_LAT="-34.60"
 REDSHIFT_LON="-58.38"
 TARGET_USER="usuario"
 SAFE_VIDEO="0"
+SAFE_VIDEO_PARAM="nouveau.modeset=0"
 DRY_RUN=0
 
 MNT=""
 MOUNTED_BINDS=()
 MOUNTED_ESP=0
 MOUNTED_ROOT=0
+MONITOR_PID=""
 
 progress() {
     local pct="$1"
@@ -40,16 +42,17 @@ Uso: linux_liviano_install_disk.sh --disk /dev/sdX [opciones]
 
 Lee la contraseña secreta de administrador (root y GRUB) desde la primera línea de stdin.
 Opciones:
-  --disk PATH           Disco destino (obligatorio, ej. /dev/sda o /dev/nvme0n1)
-  --locale LOCALE       Locale del sistema (default: es_AR.UTF-8)
-  --timezone TZ         Zona horaria IANA (default: America/Argentina/Buenos_Aires)
-  --kbd LAYOUT          Distribución de teclado X11 (default: latam)
-  --lat VALOR           Latitud para Redshift offline (default: -34.60)
-  --lon VALOR           Longitud para Redshift offline (default: -58.38)
-  --user NOMBRE         Usuario cotidiano con auto-login (default: usuario)
-  --safe-video 0|1      Activar nouveau.modeset=0 en GRUB (default: 0)
-  --dry-run             Validar parámetros y simular sin modificar discos
-  -h, --help            Mostrar esta ayuda
+  --disk PATH             Disco destino (obligatorio, ej. /dev/sda o /dev/nvme0n1)
+  --locale LOCALE         Locale del sistema (default: es_AR.UTF-8)
+  --timezone TZ           Zona horaria IANA (default: America/Argentina/Buenos_Aires)
+  --kbd LAYOUT            Distribución de teclado X11 (default: latam)
+  --lat VALOR             Latitud para Redshift offline (default: -34.60)
+  --lon VALOR             Longitud para Redshift offline (default: -58.38)
+  --user NOMBRE           Usuario cotidiano con auto-login (default: usuario)
+  --safe-video 0|1        Activar Modo Video Seguro en GRUB (default: 0)
+  --safe-video-param VAL  nouveau.modeset=0 o nomodeset (default: nouveau.modeset=0)
+  --dry-run               Validar parámetros y simular sin modificar discos
+  -h, --help              Mostrar esta ayuda
 EOF
 }
 
@@ -87,6 +90,10 @@ while [[ "$#" -gt 0 ]]; do
             SAFE_VIDEO="${2:-0}"
             shift 2
             ;;
+        --safe-video-param)
+            SAFE_VIDEO_PARAM="${2:-nouveau.modeset=0}"
+            shift 2
+            ;;
         --dry-run)
             DRY_RUN=1
             shift
@@ -101,13 +108,22 @@ while [[ "$#" -gt 0 ]]; do
     esac
 done
 
+stop_monitor() {
+    if [[ -n "$MONITOR_PID" ]]; then
+        kill "$MONITOR_PID" >/dev/null 2>&1 || true
+        wait "$MONITOR_PID" >/dev/null 2>&1 || true
+        MONITOR_PID=""
+    fi
+}
+
 cleanup() {
     local rc=$?
     set +e
+    stop_monitor
     if [[ -n "$MNT" && -d "$MNT" ]]; then
         local idx
         for (( idx=${#MOUNTED_BINDS[@]}-1; idx>=0; idx-- )); do
-            umount -lf "${MNT}/${MOUNTED_BINDS[$idx]}" >/dev/null 2>&1 || true
+            umount "${MNT}/${MOUNTED_BINDS[$idx]}" >/dev/null 2>&1 || umount -lf "${MNT}/${MOUNTED_BINDS[$idx]}" >/dev/null 2>&1 || true
         done
         if [[ "$MOUNTED_ESP" -eq 1 ]]; then
             umount "${MNT}/boot/efi" >/dev/null 2>&1 || umount -lf "${MNT}/boot/efi" >/dev/null 2>&1 || true
@@ -154,6 +170,8 @@ validate_inputs() {
     [[ -n "$TARGET_DISK" ]] || die "Falta el parámetro obligatorio --disk."
     [[ "$TARGET_DISK" =~ $VALID_DISK_RE ]] || die "Disco destino inválido: $TARGET_DISK"
     [[ "$SAFE_VIDEO" == "0" || "$SAFE_VIDEO" == "1" ]] || die "--safe-video debe ser 0 o 1."
+    [[ "$SAFE_VIDEO_PARAM" == "nouveau.modeset=0" || "$SAFE_VIDEO_PARAM" == "nomodeset" ]] || \
+        die "--safe-video-param inválido: $SAFE_VIDEO_PARAM"
     [[ "$TARGET_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Nombre de usuario inválido: $TARGET_USER"
     [[ "$LOCALE_NAME" =~ ^[A-Za-z0-9_.@-]+$ ]] || die "Locale inválido: $LOCALE_NAME"
     [[ "$TIMEZONE_NAME" =~ ^[A-Za-z0-9_/+.-]+$ ]] || die "Zona horaria inválida: $TIMEZONE_NAME"
@@ -170,7 +188,7 @@ validate_inputs() {
     if [[ "$DRY_RUN" -eq 0 ]]; then
         [[ "$EUID" -eq 0 ]] || die "Este script debe ejecutarse como root (vía pkexec)."
         [[ -b "$TARGET_DISK" ]] || die "El dispositivo de bloque no existe: $TARGET_DISK"
-        for tool in wipefs sgdisk partprobe mkfs.vfat mkfs.ext4 rsync blkid chpasswd update-grub grub-install grub-mkpasswd-pbkdf2 grub-script-check update-initramfs; do
+        for tool in wipefs sgdisk partprobe mkfs.vfat mkfs.ext4 rsync blkid findmnt chpasswd update-grub grub-install grub-mkpasswd-pbkdf2 grub-script-check update-initramfs; do
             command -v "$tool" >/dev/null 2>&1 || die "Falta herramienta requerida en el pendrive: $tool"
         done
     fi
@@ -191,7 +209,15 @@ unmount_target_disk() {
         [[ -n "$p" ]] || continue
         swapoff "$p" >/dev/null 2>&1 || true
         umount "$p" >/dev/null 2>&1 || umount -lf "$p" >/dev/null 2>&1 || true
-    done < <(lsblk -ln -o PATH "$TARGET_DISK" 2>/dev/null | tail -n +2 || true)
+    done < <(lsblk -ln -o PATH "$TARGET_DISK" 2>/dev/null | tail -n +2 | tac || true)
+
+    if command -v vgchange >/dev/null 2>&1; then
+        local vg
+        while read -r vg; do
+            [[ -n "$vg" ]] || continue
+            vgchange -an "$vg" >/dev/null 2>&1 || true
+        done < <(pvs --noheadings -o vg_name "${TARGET_DISK}"* 2>/dev/null | awk 'NF {print $1}' | sort -u || true)
+    fi
 }
 
 partition_and_format() {
@@ -221,6 +247,30 @@ partition_and_format() {
     [[ -n "$ROOT_UUID" && -n "$ESP_UUID" ]] || die "No se pudieron leer los UUIDs de las particiones nuevas."
 }
 
+start_rsync_progress_monitor() {
+    local total_mb="$1"
+    if [[ ! "$total_mb" =~ ^[0-9]+$ || "$total_mb" -lt 100 ]]; then
+        total_mb=4000
+    fi
+    (
+        set +e
+        while true; do
+            sleep 3
+            local used_raw used_mb pct
+            used_raw="$(df -BM --output=used "$MNT" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)"
+            used_mb="${used_raw:-0}"
+            pct=$(( 28 + (used_mb * 38) / total_mb ))
+            if [[ "$pct" -gt 66 ]]; then
+                pct=66
+            elif [[ "$pct" -lt 28 ]]; then
+                pct=28
+            fi
+            printf 'PROGRESS:%s:Copiando el sistema al disco interno (%s MB / ~%s MB)...\n' "$pct" "$used_mb" "$total_mb"
+        done
+    ) &
+    MONITOR_PID="$!"
+}
+
 clone_system() {
     MNT="$(mktemp -d /mnt/linux-liviano-install.XXXXXX)"
     progress 22 "Montando disco interno destino..."
@@ -230,7 +280,13 @@ clone_system() {
     mount "$ESP_PART" "${MNT}/boot/efi"
     MOUNTED_ESP=1
 
+    local total_mb
+    total_mb="$(df -BM --output=used / 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)"
+    total_mb="${total_mb:-4000}"
+
     progress 28 "Copiando el sistema al disco interno (esto demora unos minutos, no apagues la PC)..."
+    start_rsync_progress_monitor "$total_mb"
+
     local rsync_opts=(
         -aHAX
         --numeric-ids
@@ -242,24 +298,44 @@ clone_system() {
         --exclude=/mnt/*
         --exclude=/media/*
         --exclude=/lost+found
+        --exclude=/var/tmp/*
+        --exclude=/var/log/journal/*
         --exclude=/var/log/squid/*
         --exclude=/var/cache/apt/archives/*.deb
+        --exclude=/home/*/.cache/*
+        --exclude=/root/.cache/*
+        --exclude=/etc/NetworkManager/system-connections/*
+        --exclude=/var/lib/NetworkManager/*
+        --exclude=/var/lib/dhcp/*
+        --exclude=/var/lib/dhcpcd/*
         --exclude=/var/lib/linux-liviano-grown
         --exclude=/etc/systemd/journald.conf.d/20-portable-usb.conf
         --exclude=/etc/systemd/system/linux-liviano-growroot.service
         --exclude=/etc/systemd/system/multi-user.target.wants/linux-liviano-growroot.service
         --exclude=/usr/local/sbin/linux-liviano-growroot.sh
         --exclude=/etc/grub.d/15_linux_liviano_safe_video
+        --exclude=/usr/share/applications/instalar-en-disco.desktop
+        --exclude=/usr/share/polkit-1/actions/org.local.linux-liviano-installer.policy
+        --exclude=/usr/local/bin/instalar-en-disco
+        --exclude=/usr/local/sbin/linux-liviano-install-disk.sh
+        --exclude=/usr/local/lib/linux-liviano/instalar_en_disco_core.py
         --exclude=/home/*/Escritorio/instalar-en-disco.desktop
         --exclude=/home/*/Desktop/instalar-en-disco.desktop
         --exclude=/etc/skel/Escritorio/instalar-en-disco.desktop
         --exclude=/etc/skel/Desktop/instalar-en-disco.desktop
         --exclude=/etc/linux-liviano-live-usb
     )
-    rsync "${rsync_opts[@]}" / "${MNT}/"
+    local rc=0
+    rsync "${rsync_opts[@]}" / "${MNT}/" || rc=$?
+    stop_monitor
+    if [[ "$rc" -ne 0 && "$rc" -ne 24 ]]; then
+        die "Error al copiar archivos del sistema (rsync exit ${rc})."
+    fi
 
-    mkdir -p "${MNT}/dev" "${MNT}/proc" "${MNT}/sys" "${MNT}/tmp" "${MNT}/run" "${MNT}/mnt" "${MNT}/media"
-    chmod 1777 "${MNT}/tmp"
+    mkdir -p "${MNT}/dev" "${MNT}/proc" "${MNT}/sys" "${MNT}/tmp" "${MNT}/var/tmp" "${MNT}/run" "${MNT}/mnt" "${MNT}/media"
+    chmod 1777 "${MNT}/tmp" "${MNT}/var/tmp"
+    mkdir -p "${MNT}/etc/NetworkManager/system-connections" "${MNT}/var/lib/NetworkManager" "${MNT}/var/lib/dhcp" "${MNT}/var/lib/dhcpcd" "${MNT}/var/log/journal"
+    chmod 0700 "${MNT}/etc/NetworkManager/system-connections"
 
     mkdir -p "${MNT}/var/log/squid"
     if chroot "$MNT" id -u proxy >/dev/null 2>&1; then
@@ -276,6 +352,33 @@ UUID=${ROOT_UUID}	/	ext4	noatime,commit=30,errors=remount-ro	0	1
 UUID=${ESP_UUID}	/boot/efi	vfat	umask=0077,nofail	0	2
 EOF
     chmod 0644 "${MNT}/etc/fstab"
+    findmnt --verify --tab-file "${MNT}/etc/fstab" >/dev/null || die "El nuevo /etc/fstab no pasó findmnt --verify."
+
+    # Actualizar UUIDs de Timeshift para el disco interno (siempre estrictamente manual)
+    if [[ -f "${MNT}/etc/timeshift/timeshift.json" ]]; then
+        python3 - "${MNT}/etc/timeshift/timeshift.json" "$ROOT_UUID" <<'PYEOF'
+import json
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+root_uuid = sys.argv[2]
+try:
+    data = json.loads(p.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError):
+    sys.exit(0)
+data["backup_device_uuid"] = root_uuid
+data["parent_device_uuid"] = root_uuid
+for key in ("schedule_monthly", "schedule_weekly", "schedule_daily", "schedule_hourly", "schedule_boot"):
+    data[key] = "false"
+p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PYEOF
+        chmod 0644 "${MNT}/etc/timeshift/timeshift.json"
+    fi
+
+    # Limpiar identidad única del pendrive para regenerarla en el chroot destino
+    rm -f "${MNT}/etc/machine-id" "${MNT}/var/lib/dbus/machine-id"
+    rm -f "${MNT}/etc/ssh/ssh_host_"*
 
     # Zona horaria
     if [[ -f "${MNT}/usr/share/zoneinfo/${TIMEZONE_NAME}" ]]; then
@@ -344,6 +447,11 @@ mount_chroot_binds() {
         mount --bind "/${d}" "${MNT}/${d}"
         MOUNTED_BINDS+=("$d")
     done
+    if mountpoint -q /sys/firmware/efi/efivars; then
+        mkdir -p "${MNT}/sys/firmware/efi/efivars"
+        mount --bind /sys/firmware/efi/efivars "${MNT}/sys/firmware/efi/efivars" >/dev/null 2>&1 && \
+            MOUNTED_BINDS+=("sys/firmware/efi/efivars") || true
+    fi
 }
 
 verify_and_copy_signed() {
@@ -356,14 +464,50 @@ verify_and_copy_signed() {
 }
 
 configure_security_and_bootloader() {
-    progress 76 "Configurando contraseña de administrador y arranque seguro..."
+    progress 76 "Configurando identidad, contraseña de administrador y arranque seguro..."
     mount_chroot_binds
 
-    # Generar locale si todavía no estaba compilado en el sistema destino
+    # Regenerar machine-id y claves SSH del equipo destino
+    if chroot "$MNT" command -v systemd-machine-id-setup >/dev/null 2>&1; then
+        chroot "$MNT" systemd-machine-id-setup >/dev/null 2>&1 || true
+    elif chroot "$MNT" command -v dbus-uuidgen >/dev/null 2>&1; then
+        chroot "$MNT" dbus-uuidgen --ensure=/etc/machine-id >/dev/null 2>&1 || true
+    fi
+    if chroot "$MNT" command -v ssh-keygen >/dev/null 2>&1; then
+        chroot "$MNT" ssh-keygen -A >/dev/null 2>&1 || true
+    fi
+    if chroot "$MNT" command -v update-desktop-database >/dev/null 2>&1; then
+        chroot "$MNT" update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
+
+    # Generar locale de forma exacta (sin wildcard regex de sed)
     if [[ -f "${MNT}/etc/locale.gen" ]]; then
-        if ! chroot "$MNT" locale -a 2>/dev/null | grep -qi "^${LOCALE_NAME%%.*}\.utf"; then
-            sed -i "s/^# *${LOCALE_NAME} /${LOCALE_NAME} /" "${MNT}/etc/locale.gen" || true
-            chroot "$MNT" locale-gen >/dev/null 2>&1 || true
+        python3 - "${MNT}/etc/locale.gen" "$LOCALE_NAME" <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+loc = sys.argv[2]
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+target_pat = re.compile(rf'^#?\s*{re.escape(loc)}\s+UTF-8\s*$')
+active_line = f"{loc} UTF-8"
+found = False
+out = []
+for ln in lines:
+    if target_pat.match(ln):
+        if not found:
+            out.append(active_line)
+            found = True
+    else:
+        out.append(ln)
+if not found:
+    out.append(active_line)
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+        chroot "$MNT" locale-gen >/dev/null 2>&1 || true
+        if chroot "$MNT" command -v update-locale >/dev/null 2>&1; then
+            chroot "$MNT" update-locale "LANG=${LOCALE_NAME}" "LANGUAGE=${LOCALE_NAME%%.*}" >/dev/null 2>&1 || true
         fi
     fi
 
@@ -386,14 +530,37 @@ EOF
     chmod 0700 "${MNT}/etc/grub.d/40_custom"
     chown root:root "${MNT}/etc/grub.d/40_custom"
 
-    # Actualizar /etc/default/grub (recovery desactivado, timeout 2s, y nouveau.modeset=0 si aplica)
-    python3 - "${MNT}/etc/default/grub" "$SAFE_VIDEO" <<'PYEOF'
+    # Garantizar --unrestricted en /etc/grub.d/10_linux (mismo parche idempotente que Fase 6)
+    if [[ -f "${MNT}/etc/grub.d/10_linux" ]]; then
+        python3 - "${MNT}/etc/grub.d/10_linux" <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8", errors="replace")
+out_lines = []
+changed = False
+for line in text.splitlines():
+    if re.match(r'^\s*CLASS="[^"]*"\s*$', line) and "--unrestricted" not in line:
+        line = re.sub(r'"\s*$', ' --unrestricted"', line)
+        changed = True
+    out_lines.append(line)
+if changed:
+    p.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+PYEOF
+        chmod 0755 "${MNT}/etc/grub.d/10_linux"
+    fi
+
+    # Actualizar /etc/default/grub (recovery desactivado, os-prober desactivado, timeout 2s, toggle video seguro)
+    python3 - "${MNT}/etc/default/grub" "$SAFE_VIDEO" "$SAFE_VIDEO_PARAM" <<'PYEOF'
 import re
 import sys
 from pathlib import Path
 
 p = Path(sys.argv[1])
 safe_video = sys.argv[2] == "1"
+safe_param = sys.argv[3]
 lines = p.read_text(encoding="utf-8", errors="replace").splitlines() if p.is_file() else []
 
 def upsert(lines_in, key, value_literal):
@@ -413,24 +580,24 @@ def upsert(lines_in, key, value_literal):
 
 lines = upsert(lines, "GRUB_DISABLE_RECOVERY", '"true"')
 lines = upsert(lines, "GRUB_TIMEOUT", "2")
-lines = upsert(lines, "GRUB_DISABLE_OS_PROBER", "false")
+lines = upsert(lines, "GRUB_DISABLE_OS_PROBER", '"true"')
 
-if safe_video:
-    out = []
-    found = False
-    for ln in lines:
-        m = re.match(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"\s*$', ln)
-        if m:
-            found = True
-            params = m.group(1).strip()
-            if "nouveau.modeset=0" not in params.split():
-                params = f"{params} nouveau.modeset=0".strip()
-            out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{params}"')
-        else:
-            out.append(ln)
-    if not found:
-        out.append('GRUB_CMDLINE_LINUX_DEFAULT="quiet nouveau.modeset=0"')
-    lines = out
+out = []
+found = False
+for ln in lines:
+    m = re.match(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"\s*$', ln)
+    if m:
+        found = True
+        tokens = [t for t in m.group(1).strip().split() if t not in ("nouveau.modeset=0", "nomodeset")]
+        if safe_video:
+            tokens.append(safe_param)
+        out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{" ".join(tokens)}"')
+    else:
+        out.append(ln)
+if not found:
+    default_cmd = f"quiet {safe_param}" if safe_video else "quiet"
+    out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{default_cmd}"')
+lines = out
 
 p.write_text("\n".join(lines) + "\n", encoding="utf-8")
 PYEOF
@@ -448,6 +615,15 @@ PYEOF
             --removable \
             --no-nvram \
             --uefi-secure-boot >/dev/null
+
+        if mountpoint -q "${MNT}/sys/firmware/efi/efivars"; then
+            chroot "$MNT" grub-install \
+                --target=x86_64-efi \
+                --efi-directory=/boot/efi \
+                --bootloader-id=debian \
+                --uefi-secure-boot >/dev/null || true
+        fi
+
         mkdir -p "${MNT}/boot/efi/EFI/BOOT" "${MNT}/boot/efi/EFI/debian"
         verify_and_copy_signed "${MNT}/boot/efi/EFI/BOOT/BOOTX64.EFI" "${MNT}/usr/lib/shim/shimx64.efi.signed"
         verify_and_copy_signed "${MNT}/boot/efi/EFI/BOOT/grubx64.efi" "${MNT}/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed"
@@ -467,6 +643,7 @@ PYEOF
     grep -q 'set superusers="admin"' "${MNT}/boot/grub/grub.cfg" || die "grub.cfg no contiene superusers=\"admin\""
     grep -q 'password_pbkdf2 admin' "${MNT}/boot/grub/grub.cfg" || die "grub.cfg no contiene password_pbkdf2 admin"
     grep -q -- '--unrestricted' "${MNT}/boot/grub/grub.cfg" || die "grub.cfg no contiene --unrestricted"
+    grep -q "${ROOT_UUID}" "${MNT}/boot/grub/grub.cfg" || die "grub.cfg no apunta al UUID del disco interno (${ROOT_UUID})"
 
     sync
 }
@@ -477,9 +654,9 @@ main() {
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
         progress 10 "Modo simulación: parámetros validados correctamente."
-        printf 'DRY_RUN disk=%s locale=%s tz=%s kbd=%s lat=%s lon=%s user=%s safe_video=%s\n' \
+        printf 'DRY_RUN disk=%s locale=%s tz=%s kbd=%s lat=%s lon=%s user=%s safe_video=%s safe_video_param=%s\n' \
             "$TARGET_DISK" "$LOCALE_NAME" "$TIMEZONE_NAME" "$KBD_LAYOUT" \
-            "$REDSHIFT_LAT" "$REDSHIFT_LON" "$TARGET_USER" "$SAFE_VIDEO"
+            "$REDSHIFT_LAT" "$REDSHIFT_LON" "$TARGET_USER" "$SAFE_VIDEO" "$SAFE_VIDEO_PARAM"
         unset ADMIN_PASS
         progress 100 "Simulación completada sin modificar discos."
         exit 0

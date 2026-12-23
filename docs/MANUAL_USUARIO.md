@@ -99,3 +99,21 @@ Cuando el pendrive portable fue preparado con `scripts/08-portable-usb.sh`, pod�
 4. Tocá **Instalar en esta PC**, confirmá y esperá a que la barra llegue al **100%**.
 5. Hacé clic en **Reiniciar ahora**, retirá el pendrive cuando se apague la pantalla y la PC ya arrancará sola desde el disco interno con todo listo.
 
+---
+
+## 7. Actualizar Linux-liviano sin Reinstalar (GitHub o Pendrive USB)
+
+No hace falta volver a formatear ni reinstalar cuando se agregan mejoras o correcciones al sistema:
+
+- **Desde internet (en 1 clic):**
+  1. Abrí **Inicio → Actualizar Linux-liviano** (o desde el **Centro de Utilidades**, `Win + U`) e ingresá tu clave de administrador (`root`).
+  2. Tocá **Buscar actualizaciones** para ver la nueva versión y los últimos cambios.
+  3. Opcionalmente marcá **Actualizar también paquetes de seguridad de Debian (APT)**.
+  4. Tocá **Actualizar ahora** y esperá al **100%**.
+- **Sin internet (por pendrive USB):**
+  - En una PC con el repo actualizado generá un paquete limpio con:
+    `bash tools/linux_liviano_update.sh --export-bundle linux-liviano-update.tar.gz`
+  - Guardalo en un pendrive, abrí **Actualizar Linux-liviano** en la PC destino y tocá **Instalar desde USB (.tar.gz / .zip)**.
+- **Qué se conserva intacto:** tus archivos personales, tu **lista blanca personalizada** (`config.json` solo suma los presets nuevos sin borrar los tuyos), tus contraseñas (`root` y GRUB), `fstab`, idioma/teclado/zona horaria, luz nocturna, ajustes de mouse y tus apps propias en `~/mis-apps/`. Antes de aplicar nada se guarda respaldo automático en `/var/backups/linux-liviano/pre-update-*` y se validan `squid`, `nftables` y `sshd` con **rollback automático** si algo fallara.
+
+
