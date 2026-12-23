@@ -86,6 +86,8 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 ## 6. Instalar Linux-liviano en una PC desde el Pendrive (100% Sin Internet)
 
+> **¿Empezás con un pendrive vacío y otra PC?** Seguí primero la [Guía Completa de Instalación desde Cero](./GUIA_INSTALACION_DESDE_CERO.md) para preparar el pendrive portable o instalar sin VirtualBox.
+
 Cuando el pendrive portable fue preparado con `scripts/08-portable-usb.sh`, podés instalar todo el sistema en cualquier PC/notebook `amd64` sin escribir comandos ni necesitar internet:
 
 1. **Iniciá desde el pendrive** (tecla `F12`, `Esc`, `F9` o `F2` según la marca).

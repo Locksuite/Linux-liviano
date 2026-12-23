@@ -39,11 +39,17 @@ Linux-liviano/
 ├── panel-whitelist/              # Gestor gráfico Python + núcleo atómico Squid
 ├── tools/                        # Herramientas de 0 MB en reposo (estado-sistema, sha256-check)
 ├── templates/mis-apps/           # Guía IA, generador crear-app.sh y app ejemplo Tkinter
-├── docs/MANUAL_USUARIO.md        # Guía rápida para el usuario final
+├── docs/
+│   ├── GUIA_INSTALACION_DESDE_CERO.md # Guía paso a paso (pendrive vacío + otra PC)
+│   └── MANUAL_USUARIO.md         # Guía rápida para el usuario final
 └── tests/                        # verify.sh (post-instalación) + pruebas unitarias locales
 ```
 
 ---
+
+## Instalación Rápida (Pendrive Vacío + Otra PC)
+
+Si empezás de cero con un pendrive vacío y otra PC con internet, seguí la **[Guía Completa de Instalación desde Cero](docs/GUIA_INSTALACION_DESDE_CERO.md)** (incluye crear el pendrive portable 100% offline con instalador gráfico, grabar con Rufus, instalar en 4 clics y Modo Video Seguro para PCs viejas).
 
 ## Prueba Segura en Máquina Virtual (Recomendado)
 
