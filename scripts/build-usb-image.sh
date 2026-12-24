@@ -249,6 +249,16 @@ UUID=${ESP_UUID}	/boot/efi	vfat	umask=0077,nofail	0	2
 EOF
     chmod 0644 "${MNT}/etc/fstab"
 
+    mkdir -p "${MNT}/boot/grub" "${MNT}/etc/default"
+    cat > "${MNT}/etc/default/grub" <<'EOF'
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=2
+GRUB_DISTRIBUTOR="Linux-liviano"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet"
+GRUB_CMDLINE_LINUX=""
+EOF
+    chmod 0644 "${MNT}/etc/default/grub"
+
     if [[ -f /etc/resolv.conf ]]; then
         rm -f "${MNT}/etc/resolv.conf"
         cp -L /etc/resolv.conf "${MNT}/etc/resolv.conf"
