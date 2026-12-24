@@ -407,4 +407,12 @@ El repositorio central es **`https://github.com/Locksuite/Linux-liviano`**.
   - **Pruebas y docs:** agregado `test_usb_image_builder_invariants` en `tests/test_repo_integrity.py` (más archivos requeridos); actualizados `README.md` y sección 6 de `docs/MANUAL_USUARIO.md`.
 - **Verificación:**
   - `xvfb-run -a -s "-screen 0 1024x600x24" python3 -m unittest discover -s tests -v` → **`79/79 OK`** (`12.304s`).
-  - Próximo inmediato: subir a `origin main`, disparar `build-usb-image.yml` y verificar el Release publicado.
+  - Fix aplicado tras run `51480853296` (`7949a8c`): creación base de `/etc/default/grub` en chroot antes de Fase 6.
+  - Run **`51482561141`** en GitHub Actions → **✅ GREEN (`18m40s`)**:
+    - `uBlock Origin`, `Auto Tab Discard` (`.xpi` offline) y `SoftMaker FreeOffice 2024` instalados OK.
+    - `Verificación estructural en chroot: OK`, `Verificación de particiones y sistemas de archivos: OK`.
+    - **QEMU Legacy BIOS (`-snapshot`):** **OK** (OpenSSH respondió).
+    - **QEMU UEFI (`-snapshot`):** **OK** (OpenSSH respondió).
+    - **Release publicado:** `https://github.com/Locksuite/Linux-liviano/releases/tag/v1.18.0` (`linux-liviano-usb-v1.18.0.img.xz`, **1394 MiB**, SHA-256 `54916e2eac9978b0b64afa692e5d6e4a02c0db54ef5b2207a1f4c7f533fc47b0` + `.sha256`).
+    - *Nota menor:* en este run puntual `open-quickshare` y `LocalSend` emitieron `[WARN]` al consultar GitHub Releases (en `51480853296` sí instalaron `0.21.0` y `1.19.1+66`). Queda pendiente un rebuild futuro con fallback/reintento sin header auth si hace falta tenerlos preinstalados en la imagen.
+- **Pendiente siguiente:** Descargar `linux-liviano-usb-v1.18.0.img.xz` desde Releases, grabarlo con Rufus en un pendrive ≥ 16 GB y probar la instalación offline en la Compaq Presario F500 (elegir **Modo Video Seguro** al arrancar del USB).
