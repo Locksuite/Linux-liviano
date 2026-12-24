@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            debootstrap debian-archive-keyring gdisk parted dosfstools e2fsprogs \
+            debootstrap debian-archive-keyring fdisk gdisk parted dosfstools e2fsprogs \
             xz-utils qemu-system-x86 ovmf netcat-openbsd rsync curl python3
 
       - name: Resolve version and release tag
@@ -89,6 +89,8 @@ jobs:
 
           Esta imagen ya incluye **Debian 13 "Trixie" (64 bits)**, el escritorio XFCE estilo Windows, **Firefox ESR** bloqueado con uBlock Origin y Auto Tab Discard, **SoftMaker FreeOffice 2024**, **LockSuite Lista Blanca Material 3**, **Salud de la PC (CrystalDisk)**, **Asistente Local Offline v2**, **Actualizador sin reinstalar** y el botón **«Instalar Linux-liviano en esta PC»**.
 
+          - **Tabla MBR (\`dos\`) + partición EFI \`0xEF\`:** arranca sin cuelgues en notebooks viejas 2006–2009 (ej. Compaq Presario F500 / PhoenixBIOS 4.0) y también en PCs modernas con **UEFI Secure Boot**.
+
           ### Cómo ponerla en cualquier computadora (sin escribir comandos)
           1. Descargá **\`${IMG_NAME}\`** de esta página.
           2. Grabalo en un pendrive de **16 GB o más** con **Rufus** (acepta \`.img.xz\` directo, no hace falta descomprimir).
@@ -103,7 +105,7 @@ jobs:
           - Desde la PC ya instalada abrí **Inicio → Actualizar Linux-liviano** (online desde GitHub o con un paquete \`.tar.gz\` / \`.zip\` en un pendrive). No borra tus archivos, contraseñas ni tu lista blanca.
 
           ### Verificación automática de este build
-          - \`e2fsck\`, \`fsck.vfat\`, \`sgdisk -v\`, \`grub-script-check\`, \`squid -k parse\`, \`nft -c -f\`, \`sshd -t\` y \`findmnt --verify\`: **OK**.
+          - \`e2fsck\`, \`fsck.vfat\`, \`sfdisk --verify\`, verificación binaria MBR/ESP \`0xEF\`, \`grub-script-check\`, \`squid -k parse\`, \`nft -c -f\`, \`sshd -t\` y \`findmnt --verify\`: **OK**.
           - Prueba real de arranque en **QEMU (Legacy BIOS y UEFI)**: **OK**.
           - Checksum SHA-256 adjunto en \`${IMG_NAME}.sha256\`.
           EOF

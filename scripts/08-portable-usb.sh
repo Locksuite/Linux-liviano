@@ -23,10 +23,9 @@ detect_storage_layout() {
     fi
     [[ -b "$TARGET_DISK" ]] || die "Disco objetivo inválido: '$TARGET_DISK'"
 
-    local pttype
-    pttype="$(blkid -s PTTYPE -o value "$TARGET_DISK" 2>/dev/null || true)"
-    if [[ "$pttype" != "gpt" ]]; then
-        die "El disco '$TARGET_DISK' tiene tabla '${pttype:-desconocida}' (se requiere GPT)."
+    DISK_PTTYPE="$(blkid -s PTTYPE -o value "$TARGET_DISK" 2>/dev/null || true)"
+    if [[ "$DISK_PTTYPE" != "dos" && "$DISK_PTTYPE" != "gpt" ]]; then
+        die "El disco '$TARGET_DISK' tiene tabla '${DISK_PTTYPE:-desconocida}' (se requiere MBR/dos o GPT)."
     fi
 
     if ! mountpoint -q /boot/efi; then
@@ -40,7 +39,7 @@ detect_storage_layout() {
     [[ -n "$ROOT_UUID" ]] || die "No se pudo obtener UUID de '$ROOT_DEV'"
     [[ -n "$ESP_UUID" ]] || die "No se pudo obtener UUID de '$ESP_DEV'"
 
-    log_ok "Disco GPT detectado: $TARGET_DISK (raíz=$ROOT_DEV UUID=$ROOT_UUID, EFI=$ESP_DEV UUID=$ESP_UUID)"
+    log_ok "Disco ${DISK_PTTYPE^^} detectado: $TARGET_DISK (raíz=$ROOT_DEV UUID=$ROOT_UUID, EFI=$ESP_DEV UUID=$ESP_UUID)"
 }
 
 install_portable_packages() {
@@ -48,7 +47,7 @@ install_portable_packages() {
     local pkg
     for pkg in \
         grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed \
-        efibootmgr dosfstools parted gdisk cloud-guest-utils e2fsprogs rsync; do
+        efibootmgr dosfstools fdisk parted gdisk cloud-guest-utils e2fsprogs rsync; do
         if apt_pkg_available "$pkg"; then
             boot_pkgs+=("$pkg")
         fi
@@ -81,22 +80,64 @@ install_portable_packages() {
 }
 
 configure_partitions_and_fstab() {
-    local esp_part=""
+    local esp_part="" root_part=""
     local esp_sys="/sys/class/block/$(basename "$ESP_DEV")/partition"
+    local root_sys="/sys/class/block/$(basename "$ROOT_DEV")/partition"
     if [[ -r "$esp_sys" ]]; then
         esp_part="$(tr -d '[:space:]' < "$esp_sys")"
     fi
+    if [[ -r "$root_sys" ]]; then
+        root_part="$(tr -d '[:space:]' < "$root_sys")"
+    fi
     [[ "$esp_part" =~ ^[0-9]+$ ]] || die "No se pudo determinar el número de partición EFI para '$ESP_DEV'."
+    [[ "$root_part" =~ ^[0-9]+$ ]] || die "No se pudo determinar el número de partición raíz para '$ROOT_DEV'."
+    [[ "$esp_part" != "$root_part" ]] || die "Colisión de particiones: ESP y raíz apuntan ambas a la partición ${esp_part}."
 
-    local bios_part=""
-    bios_part="$(sgdisk -p "$TARGET_DISK" | awk '$6 == "EF02" {print $1; exit}' || true)"
-    [[ "$bios_part" =~ ^[0-9]+$ ]] || die "No se encontró partición bios_grub (EF02) en '$TARGET_DISK'. Creala antes de ejecutar Fase 8."
-    [[ "$bios_part" != "$esp_part" ]] || die "Colisión de particiones: bios_grub y ESP apuntan ambas a la partición ${esp_part}."
+    if [[ "$DISK_PTTYPE" == "dos" ]]; then
+        local esp_start="" root_start=""
+        if [[ -r "/sys/class/block/$(basename "$ESP_DEV")/start" ]]; then
+            esp_start="$(tr -d '[:space:]' < "/sys/class/block/$(basename "$ESP_DEV")/start")"
+        fi
+        if [[ -r "/sys/class/block/$(basename "$ROOT_DEV")/start" ]]; then
+            root_start="$(tr -d '[:space:]' < "/sys/class/block/$(basename "$ROOT_DEV")/start")"
+        fi
+        local first_start="$esp_start"
+        if [[ -n "$root_start" && "$root_start" =~ ^[0-9]+$ ]]; then
+            if [[ -z "$first_start" || ! "$first_start" =~ ^[0-9]+$ || "$root_start" -lt "$first_start" ]]; then
+                first_start="$root_start"
+            fi
+        fi
+        [[ "$first_start" =~ ^[0-9]+$ && "$first_start" -ge 2048 ]] || \
+            die "Hueco inicial MBR insuficiente (${first_start:-?} sectores); se requieren >= 2048 sectores (1 MiB) para GRUB i386-pc."
 
-    sgdisk -t "${bios_part}:EF02" "$TARGET_DISK" >/dev/null
-    sgdisk -t "${esp_part}:EF00" "$TARGET_DISK" >/dev/null
-    parted -s "$TARGET_DISK" disk_set pmbr_boot on || true
-    log_ok "Flags GPT y PMBR boot asegurados en $TARGET_DISK (part ${bios_part} EF02 bios_grub, part ${esp_part} EF00 ESP)."
+        local cur_esp_type cur_root_type
+        cur_esp_type="$(sfdisk --part-type "$TARGET_DISK" "$esp_part" 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]' || true)"
+        cur_esp_type="${cur_esp_type#0x}"
+        if [[ "$cur_esp_type" != "ef" ]]; then
+            sfdisk --no-reread --part-type "$TARGET_DISK" "$esp_part" ef >/dev/null
+        fi
+
+        cur_root_type="$(sfdisk --part-type "$TARGET_DISK" "$root_part" 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]' || true)"
+        cur_root_type="${cur_root_type#0x}"
+        if [[ "$cur_root_type" != "83" ]]; then
+            sfdisk --no-reread --part-type "$TARGET_DISK" "$root_part" 83 >/dev/null
+        fi
+
+        if ! sfdisk -d "$TARGET_DISK" 2>/dev/null | grep -qE "^${ROOT_DEV}[[:space:]]*:.*bootable"; then
+            sfdisk --no-reread --activate "$TARGET_DISK" "$root_part" >/dev/null
+        fi
+        log_ok "Tabla MBR (dos) asegurada en $TARGET_DISK (part ${esp_part} 0xEF ESP, part ${root_part} 0x83 activa, gap=${first_start} sectores)."
+    else
+        local bios_part=""
+        bios_part="$(sgdisk -p "$TARGET_DISK" | awk '$6 == "EF02" {print $1; exit}' || true)"
+        [[ "$bios_part" =~ ^[0-9]+$ ]] || die "No se encontró partición bios_grub (EF02) en '$TARGET_DISK'. Creala antes de ejecutar Fase 8."
+        [[ "$bios_part" != "$esp_part" ]] || die "Colisión de particiones: bios_grub y ESP apuntan ambas a la partición ${esp_part}."
+
+        sgdisk -t "${bios_part}:EF02" "$TARGET_DISK" >/dev/null
+        sgdisk -t "${esp_part}:EF00" "$TARGET_DISK" >/dev/null
+        parted -s "$TARGET_DISK" disk_set pmbr_boot on || true
+        log_ok "Flags GPT y PMBR boot asegurados en $TARGET_DISK (part ${bios_part} EF02 bios_grub, part ${esp_part} EF00 ESP)."
+    fi
 
     backup_file /etc/fstab
     local tmp_fstab
@@ -192,7 +233,10 @@ if [[ -z "$DISK_NAME" || -z "$PART_NUM" ]]; then
 fi
 
 DISK="/dev/${DISK_NAME}"
-sgdisk -e "$DISK" >/dev/null 2>&1 || true
+PTTYPE="$(blkid -s PTTYPE -o value "$DISK" 2>/dev/null || true)"
+if [[ "$PTTYPE" == "gpt" ]] && command -v sgdisk >/dev/null 2>&1; then
+    sgdisk -e "$DISK" >/dev/null 2>&1 || true
+fi
 partprobe "$DISK" >/dev/null 2>&1 || true
 
 rc=0
@@ -316,6 +360,7 @@ cat <<ENTRY
 menuentry 'Linux-liviano (Modo Video Seguro - PCs viejas / NVIDIA)' --unrestricted {
     load_video
     insmod gzio
+    insmod part_msdos
     insmod part_gpt
     insmod ext2
     search --no-floppy --fs-uuid --set=root ${ROOT_UUID}

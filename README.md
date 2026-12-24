@@ -54,7 +54,7 @@ Linux-liviano/
 3. Arrancá la PC desde el USB *(en notebooks viejas con NVIDIA, elegí **Modo Video Seguro**)*, abrí **«Instalar Linux-liviano en esta PC»** (clave `root` inicial del pendrive: `linuxliviano`), elegí región, disco interno y tu clave secreta, y al terminar tocá **Reiniciar ahora**.
 4. Para futuras mejoras sin reinstalar: **Inicio → Actualizar Linux-liviano** (desde GitHub o con un paquete `.tar.gz`/`.zip` en USB).
 
-La imagen se construye y verifica automáticamente con `scripts/build-usb-image.sh` en [`.github/workflows/build-usb-image.yml`](.github/workflows/build-usb-image.yml) (verificación en chroot + prueba real de arranque en QEMU Legacy BIOS y UEFI). *(Si preferís armar el pendrive manualmente desde cero, mirá la **[Guía Completa de Instalación desde Cero](docs/GUIA_INSTALACION_DESDE_CERO.md)**.)*
+La imagen se construye y verifica automáticamente con `scripts/build-usb-image.sh` en [`.github/workflows/build-usb-image.yml`](.github/workflows/build-usb-image.yml) usando tabla **MBR (`dos`) + partición EFI `0xEF`** (compatible tanto con BIOS antiguos 2006–2009 como con UEFI Secure Boot; verificada en chroot y con arranque real en QEMU Legacy BIOS y UEFI). *(Si preferís armar el pendrive manualmente desde cero, mirá la **[Guía Completa de Instalación desde Cero](docs/GUIA_INSTALACION_DESDE_CERO.md)**.)*
 
 ---
 

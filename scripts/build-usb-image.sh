@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
-VERSION_STR="1.18.0"
+VERSION_STR="1.18.1"
 if [[ -f "${REPO_ROOT}/VERSION" ]]; then
     VERSION_STR="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
 fi
@@ -136,7 +136,7 @@ check_prereqs() {
     [[ -n "$USB_ROOT_PASS" && "${#USB_ROOT_PASS}" -ge 6 ]] || die "--usb-root-pass debe tener al menos 6 caracteres."
 
     local tool
-    for tool in debootstrap losetup sgdisk parted partprobe mkfs.vfat mkfs.ext4 blkid e2fsck fsck.vfat xz sha256sum rsync; do
+    for tool in debootstrap losetup sfdisk blockdev partprobe mkfs.vfat mkfs.ext4 blkid e2fsck fsck.vfat xz sha256sum rsync; do
         command -v "$tool" >/dev/null 2>&1 || die "Falta herramienta requerida en el host: $tool"
     done
 }
@@ -163,20 +163,25 @@ prepare_disk_and_mounts() {
     LOOP_DEV="$(losetup --find --show --partscan "$RAW_IMG")"
     [[ -b "$LOOP_DEV" ]] || die "No se pudo asociar loop device."
 
-    log "Particionando GPT en ${LOOP_DEV} (EF02 2M + EF00 256M + 8300 resto)..."
-    sgdisk --zap-all "$LOOP_DEV" >/dev/null
-    sgdisk \
-        -n 1:0:+2M -t 1:EF02 -c 1:BIOSBOOT \
-        -n 2:0:+256M -t 2:EF00 -c 2:EFI \
-        -n 3:0:0 -t 3:8300 -c 3:LinuxLiviano \
-        "$LOOP_DEV" >/dev/null
-    parted -s "$LOOP_DEV" disk_set pmbr_boot on >/dev/null 2>&1 || true
+    local sector_size esp_start esp_sectors root_start
+    sector_size="$(blockdev --getss "$LOOP_DEV" 2>/dev/null || echo 512)"
+    [[ "$sector_size" =~ ^[0-9]+$ && "$sector_size" -gt 0 ]] || sector_size=512
+    esp_start=$(( 1048576 / sector_size ))
+    esp_sectors=$(( (256 * 1048576) / sector_size ))
+    root_start=$(( esp_start + esp_sectors ))
+
+    log "Particionando MBR (dos) en ${LOOP_DEV} (p1 ESP FAT32 0xEF 256M desde 1M + p2 ext4 0x83 activa)..."
+    sfdisk --wipe always --wipe-partitions always "$LOOP_DEV" >/dev/null <<EOF
+label: dos
+unit: sectors
+start=${esp_start}, size=${esp_sectors}, type=ef
+start=${root_start}, type=83, bootable
+EOF
     partprobe "$LOOP_DEV" >/dev/null 2>&1 || true
     udevadm settle >/dev/null 2>&1 || sleep 2
 
-    BIOS_PART="${LOOP_DEV}p1"
-    ESP_PART="${LOOP_DEV}p2"
-    ROOT_PART="${LOOP_DEV}p3"
+    ESP_PART="${LOOP_DEV}p1"
+    ROOT_PART="${LOOP_DEV}p2"
     [[ -b "$ESP_PART" && -b "$ROOT_PART" ]] || die "No aparecieron particiones loop (${ESP_PART}, ${ROOT_PART})."
 
     log "Formateando ESP (FAT32) y raíz (ext4)..."
@@ -206,7 +211,7 @@ bootstrap_debian_trixie() {
     local deboot_opts=(
         --arch=amd64
         --components=main,contrib,non-free,non-free-firmware
-        --include=systemd-sysv,ca-certificates,locales,keyboard-configuration,console-setup,pciutils,usbutils,iproute2,iputils-ping,dhcpcd-base,netbase,less,nano,kmod,udev,dbus,initramfs-tools,gdisk,parted,dosfstools,e2fsprogs,rsync,git,curl,python3,gnupg,sudo
+        --include=systemd-sysv,ca-certificates,locales,keyboard-configuration,console-setup,pciutils,usbutils,iproute2,iputils-ping,dhcpcd-base,netbase,less,nano,kmod,udev,dbus,initramfs-tools,fdisk,gdisk,parted,dosfstools,e2fsprogs,rsync,git,curl,python3,gnupg,sudo
     )
     if [[ -f /usr/share/keyrings/debian-archive-keyring.gpg ]]; then
         deboot_opts+=(--keyring=/usr/share/keyrings/debian-archive-keyring.gpg)
@@ -444,8 +449,31 @@ zerofill_and_fsck() {
 
     unmount_chroot_tree
 
-    log "Verificando integridad de tabla GPT, ext4 y FAT32..."
-    sgdisk -v "$LOOP_DEV" >/dev/null
+    log "Verificando integridad de tabla MBR (dos), ext4 y FAT32..."
+    [[ "$(blkid -s PTTYPE -o value "$LOOP_DEV" 2>/dev/null || true)" == "dos" ]] || \
+        die "La tabla de particiones final no es MBR (dos)."
+    sfdisk --verify "$LOOP_DEV" >/dev/null
+    python3 - "$LOOP_DEV" <<'PYEOF'
+import struct, sys
+
+with open(sys.argv[1], "rb") as f:
+    data = f.read(1024)
+assert len(data) == 1024, "No se pudieron leer los primeros 1024 bytes del disco"
+mbr = data[:512]
+assert mbr[510:512] == b"\x55\xaa", f"Firma MBR invalida: {mbr[510:512]!r}"
+assert any(mbr[:440]), "Codigo de arranque GRUB stage 1 vacio en el MBR"
+
+p0_boot, p0_type, p0_start, p0_sectors = struct.unpack_from("<BxxxBxxxII", mbr, 446)
+assert p0_boot == 0x00 and p0_type == 0xEF, f"p1 invalida: boot={p0_boot:#x} type={p0_type:#x}"
+assert p0_start == 2048 and p0_sectors == 524288, f"p1 offsets inesperados: start={p0_start} sectors={p0_sectors}"
+
+p1_boot, p1_type, p1_start, p1_sectors = struct.unpack_from("<BxxxBxxxII", mbr, 462)
+assert p1_boot == 0x80 and p1_type == 0x83, f"p2 invalida: boot={p1_boot:#x} type={p1_type:#x}"
+assert p1_start == 526336 and p1_sectors > 0, f"p2 offsets inesperados: start={p1_start} sectors={p1_sectors}"
+
+assert mbr[478:510] == bytes(32), "Entradas MBR 3/4 no estan vacias (posible resto 0xEE o hibrido)"
+assert data[512:520] != b"EFI PART", "Se detecto cabecera GPT residual en LBA 1"
+PYEOF
     e2fsck -fn "$ROOT_PART"
     fsck.vfat -n "$ESP_PART" >/dev/null
     detach_loop

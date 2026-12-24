@@ -17,11 +17,7 @@ install_github_deb() {
 
     local api_url="https://api.github.com/repos/${repo}/releases/latest"
     local dl_url=""
-    local curl_auth=()
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        curl_auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-    fi
-    dl_url="$(curl -fsSL --connect-timeout 15 "${curl_auth[@]}" "$api_url" 2>/dev/null | python3 -c "
+    local parse_asset_py='
 import json, re, sys
 raw = sys.stdin.read().strip()
 if not raw:
@@ -31,12 +27,23 @@ try:
 except Exception:
     sys.exit(0)
 pat = re.compile(sys.argv[1])
-for asset in data.get('assets', []):
-    name = asset.get('name', '')
+for asset in data.get("assets", []):
+    name = asset.get("name", "")
     if pat.search(name):
-        print(asset.get('browser_download_url', ''))
+        print(asset.get("browser_download_url", ""))
         break
-" "$regex" || true)"
+'
+    local base_headers=(-H "Accept: application/vnd.github+json" -H "User-Agent: linux-liviano-installer")
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        dl_url="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 \
+            "${base_headers[@]}" -H "Authorization: Bearer ${GITHUB_TOKEN}" "$api_url" 2>/dev/null \
+            | python3 -c "$parse_asset_py" "$regex" || true)"
+    fi
+    if [[ -z "$dl_url" ]]; then
+        dl_url="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 \
+            "${base_headers[@]}" "$api_url" 2>/dev/null \
+            | python3 -c "$parse_asset_py" "$regex" || true)"
+    fi
 
     if [[ -z "$dl_url" ]]; then
         log_warn "No se encontró asset .deb para ${label} (${repo}) en GitHub Releases."

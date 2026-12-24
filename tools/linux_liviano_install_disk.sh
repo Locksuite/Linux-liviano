@@ -17,6 +17,8 @@ REDSHIFT_LON="-58.38"
 TARGET_USER="usuario"
 SAFE_VIDEO="0"
 SAFE_VIDEO_PARAM="nouveau.modeset=0"
+PARTITION_TABLE="auto"
+EFFECTIVE_PT="mbr"
 DRY_RUN=0
 
 MNT=""
@@ -42,17 +44,18 @@ Uso: linux_liviano_install_disk.sh --disk /dev/sdX [opciones]
 
 Lee la contraseña secreta de administrador (root y GRUB) desde la primera línea de stdin.
 Opciones:
-  --disk PATH             Disco destino (obligatorio, ej. /dev/sda o /dev/nvme0n1)
-  --locale LOCALE         Locale del sistema (default: es_AR.UTF-8)
-  --timezone TZ           Zona horaria IANA (default: America/Argentina/Buenos_Aires)
-  --kbd LAYOUT            Distribución de teclado X11 (default: latam)
-  --lat VALOR             Latitud para Redshift offline (default: -34.60)
-  --lon VALOR             Longitud para Redshift offline (default: -58.38)
-  --user NOMBRE           Usuario cotidiano con auto-login (default: usuario)
-  --safe-video 0|1        Activar Modo Video Seguro en GRUB (default: 0)
-  --safe-video-param VAL  nouveau.modeset=0 o nomodeset (default: nouveau.modeset=0)
-  --dry-run               Validar parámetros y simular sin modificar discos
-  -h, --help              Mostrar esta ayuda
+  --disk PATH               Disco destino (obligatorio, ej. /dev/sda o /dev/nvme0n1)
+  --locale LOCALE           Locale del sistema (default: es_AR.UTF-8)
+  --timezone TZ             Zona horaria IANA (default: America/Argentina/Buenos_Aires)
+  --kbd LAYOUT              Distribución de teclado X11 (default: latam)
+  --lat VALOR               Latitud para Redshift offline (default: -34.60)
+  --lon VALOR               Longitud para Redshift offline (default: -58.38)
+  --user NOMBRE             Usuario cotidiano con auto-login (default: usuario)
+  --safe-video 0|1          Activar Modo Video Seguro en GRUB (default: 0)
+  --safe-video-param VAL    nouveau.modeset=0 o nomodeset (default: nouveau.modeset=0)
+  --partition-table MODO    Tabla de particiones: auto|mbr|gpt (default: auto)
+  --dry-run                 Validar parámetros y simular sin modificar discos
+  -h, --help                Mostrar esta ayuda
 EOF
 }
 
@@ -92,6 +95,10 @@ while [[ "$#" -gt 0 ]]; do
             ;;
         --safe-video-param)
             SAFE_VIDEO_PARAM="${2:-nouveau.modeset=0}"
+            shift 2
+            ;;
+        --partition-table)
+            PARTITION_TABLE="${2:-auto}"
             shift 2
             ;;
         --dry-run)
@@ -172,6 +179,8 @@ validate_inputs() {
     [[ "$SAFE_VIDEO" == "0" || "$SAFE_VIDEO" == "1" ]] || die "--safe-video debe ser 0 o 1."
     [[ "$SAFE_VIDEO_PARAM" == "nouveau.modeset=0" || "$SAFE_VIDEO_PARAM" == "nomodeset" ]] || \
         die "--safe-video-param inválido: $SAFE_VIDEO_PARAM"
+    [[ "$PARTITION_TABLE" == "auto" || "$PARTITION_TABLE" == "mbr" || "$PARTITION_TABLE" == "gpt" ]] || \
+        die "--partition-table inválido: $PARTITION_TABLE (usar auto, mbr o gpt)"
     [[ "$TARGET_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Nombre de usuario inválido: $TARGET_USER"
     [[ "$LOCALE_NAME" =~ ^[A-Za-z0-9_.@-]+$ ]] || die "Locale inválido: $LOCALE_NAME"
     [[ "$TIMEZONE_NAME" =~ ^[A-Za-z0-9_/+.-]+$ ]] || die "Zona horaria inválida: $TIMEZONE_NAME"
@@ -188,7 +197,7 @@ validate_inputs() {
     if [[ "$DRY_RUN" -eq 0 ]]; then
         [[ "$EUID" -eq 0 ]] || die "Este script debe ejecutarse como root (vía pkexec)."
         [[ -b "$TARGET_DISK" ]] || die "El dispositivo de bloque no existe: $TARGET_DISK"
-        for tool in wipefs sgdisk partprobe mkfs.vfat mkfs.ext4 rsync blkid findmnt chpasswd update-grub grub-install grub-mkpasswd-pbkdf2 grub-script-check update-initramfs; do
+        for tool in wipefs sfdisk blockdev sgdisk partprobe mkfs.vfat mkfs.ext4 rsync blkid findmnt chpasswd update-grub grub-install grub-mkpasswd-pbkdf2 grub-script-check update-initramfs; do
             command -v "$tool" >/dev/null 2>&1 || die "Falta herramienta requerida en el pendrive: $tool"
         done
     fi
@@ -220,22 +229,63 @@ unmount_target_disk() {
     fi
 }
 
+resolve_partition_table() {
+    if [[ "$PARTITION_TABLE" == "mbr" || "$PARTITION_TABLE" == "gpt" ]]; then
+        EFFECTIVE_PT="$PARTITION_TABLE"
+        return 0
+    fi
+    local disk_bytes=0
+    if [[ "$DRY_RUN" -eq 0 && -b "$TARGET_DISK" ]]; then
+        disk_bytes="$(blockdev --getsize64 "$TARGET_DISK" 2>/dev/null || echo 0)"
+    fi
+    if [[ "$disk_bytes" =~ ^[0-9]+$ && "$disk_bytes" -gt 2199023255552 ]]; then
+        EFFECTIVE_PT="gpt"
+    elif [[ -d /sys/firmware/efi ]]; then
+        EFFECTIVE_PT="gpt"
+    else
+        EFFECTIVE_PT="mbr"
+    fi
+}
+
 partition_and_format() {
-    progress 8 "Preparando particiones del disco ${TARGET_DISK}..."
+    resolve_partition_table
+    progress 8 "Preparando particiones (${EFFECTIVE_PT^^}) del disco ${TARGET_DISK}..."
     unmount_target_disk
     wipefs -a "$TARGET_DISK" >/dev/null
-    sgdisk --zap-all "$TARGET_DISK" >/dev/null
-    sgdisk \
-        -n 1:0:+2M -t 1:EF02 -c 1:BIOSBOOT \
-        -n 2:0:+256M -t 2:EF00 -c 2:EFI \
-        -n 3:0:0 -t 3:8300 -c 3:LinuxLiviano \
-        "$TARGET_DISK" >/dev/null
-    parted -s "$TARGET_DISK" disk_set pmbr_boot on >/dev/null 2>&1 || true
-    partprobe "$TARGET_DISK" >/dev/null 2>&1 || true
-    udevadm settle >/dev/null 2>&1 || sleep 2
+    sgdisk --zap-all "$TARGET_DISK" >/dev/null 2>&1 || true
 
-    ESP_PART="$(part_path "$TARGET_DISK" 2)"
-    ROOT_PART="$(part_path "$TARGET_DISK" 3)"
+    if [[ "$EFFECTIVE_PT" == "mbr" ]]; then
+        local sector_size esp_start esp_sectors root_start
+        sector_size="$(blockdev --getss "$TARGET_DISK" 2>/dev/null || echo 512)"
+        [[ "$sector_size" =~ ^[0-9]+$ && "$sector_size" -gt 0 ]] || sector_size=512
+        esp_start=$(( 1048576 / sector_size ))
+        esp_sectors=$(( (256 * 1048576) / sector_size ))
+        root_start=$(( esp_start + esp_sectors ))
+
+        sfdisk --wipe always --wipe-partitions always "$TARGET_DISK" >/dev/null <<EOF
+label: dos
+unit: sectors
+start=${esp_start}, size=${esp_sectors}, type=ef
+start=${root_start}, type=83, bootable
+EOF
+        partprobe "$TARGET_DISK" >/dev/null 2>&1 || true
+        udevadm settle >/dev/null 2>&1 || sleep 2
+
+        ESP_PART="$(part_path "$TARGET_DISK" 1)"
+        ROOT_PART="$(part_path "$TARGET_DISK" 2)"
+    else
+        sgdisk \
+            -n 1:0:+2M -t 1:EF02 -c 1:BIOSBOOT \
+            -n 2:0:+256M -t 2:EF00 -c 2:EFI \
+            -n 3:0:0 -t 3:8300 -c 3:LinuxLiviano \
+            "$TARGET_DISK" >/dev/null
+        parted -s "$TARGET_DISK" disk_set pmbr_boot on >/dev/null 2>&1 || true
+        partprobe "$TARGET_DISK" >/dev/null 2>&1 || true
+        udevadm settle >/dev/null 2>&1 || sleep 2
+
+        ESP_PART="$(part_path "$TARGET_DISK" 2)"
+        ROOT_PART="$(part_path "$TARGET_DISK" 3)"
+    fi
     [[ -b "$ESP_PART" && -b "$ROOT_PART" ]] || die "No aparecieron las particiones esperadas (${ESP_PART}, ${ROOT_PART})."
 
     progress 16 "Formateando particiones del disco interno..."
@@ -653,10 +703,11 @@ main() {
     read_admin_password
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
+        resolve_partition_table
         progress 10 "Modo simulación: parámetros validados correctamente."
-        printf 'DRY_RUN disk=%s locale=%s tz=%s kbd=%s lat=%s lon=%s user=%s safe_video=%s safe_video_param=%s\n' \
+        printf 'DRY_RUN disk=%s locale=%s tz=%s kbd=%s lat=%s lon=%s user=%s safe_video=%s safe_video_param=%s pt=%s\n' \
             "$TARGET_DISK" "$LOCALE_NAME" "$TIMEZONE_NAME" "$KBD_LAYOUT" \
-            "$REDSHIFT_LAT" "$REDSHIFT_LON" "$TARGET_USER" "$SAFE_VIDEO" "$SAFE_VIDEO_PARAM"
+            "$REDSHIFT_LAT" "$REDSHIFT_LON" "$TARGET_USER" "$SAFE_VIDEO" "$SAFE_VIDEO_PARAM" "$EFFECTIVE_PT"
         unset ADMIN_PASS
         progress 100 "Simulación completada sin modificar discos."
         exit 0

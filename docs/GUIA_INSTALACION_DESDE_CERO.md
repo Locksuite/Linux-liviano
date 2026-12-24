@@ -77,11 +77,13 @@ Iniciá la VM, elegí **Install** (o Graphical install) y seguí los pasos norma
 - **Contraseña de `root` (administrador):** elegí una contraseña fácil de recordar para armar el pendrive *(después, al instalar en cada PC destino, vas a poder definir la contraseña definitiva)*.
 - **Usuario común:** crealo con el nombre **`usuario`**.
 
-> **Paso clave — Particionado de discos (elegir «Manual»):**
-> Para que el pendrive arranque tanto en PCs viejas (BIOS) como en PCs modernas (UEFI Secure Boot), creá una **nueva tabla de particiones GPT** en el disco virtual (`12 GB`) con exactamente estas **3 particiones** y **sin swap**:
+> **Nota para notebooks muy viejas (2006–2009, ej. Compaq Presario F500 / PhoenixBIOS 4.0):** la imagen oficial de **GitHub Releases** ya viene en formato **MBR (`dos`) + partición EFI `0xEF`** (256 MiB FAT32 desde 1 MiB + `ext4` `0x83` activa) para evitar cuelgues en el POST con GPT Protective MBR (`0xEE`) y seguir arrancando también en PCs modernas con UEFI Secure Boot.
 >
-> 1. **`2 MB`** — Usar como: **Área de arranque reservada para BIOS** (`EF02` / `bios_grub`).
-> 2. **`256 MB`** — Usar como: **Partición del sistema EFI** (`EF00` / FAT32, punto de montaje `/boot/efi`).
+> **Paso clave — Particionado de discos (elegir «Manual»):**
+> Para el camino manual en VM podés usar **GPT** (`EF02` 2 MB + `EF00` 256 MB + `ext4 /`) o **MBR (`dos`)** (`256 MB` FAT32 tipo `0xEF` desde 1 MiB + `ext4 /` activa) si la PC destino se cuelga con GPT en el POST:
+>
+> 1. **`2 MB`** — Usar como: **Área de arranque reservada para BIOS** (`EF02` / `bios_grub`). *(Solo necesario en GPT; en MBR queda libre el primer MiB automáticamente.)*
+> 2. **`256 MB`** — Usar como: **Partición del sistema EFI** (`EF00` / `0xEF` FAT32, punto de montaje `/boot/efi`).
 > 3. **Todo el espacio restante** — Usar como: **Sistema de ficheros ext4 transaccional**, punto de montaje **`/`**.
 >
 > Confirmá el particionado y aceptá continuar **sin espacio de intercambio (swap)** *(Linux-liviano usa memoria comprimida `zRAM` en su lugar)*.

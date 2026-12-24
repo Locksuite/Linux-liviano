@@ -1915,8 +1915,28 @@ class TestOfflineDiskInstaller(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("PROGRESS:100:", proc.stdout)
         self.assertIn("safe_video=1", proc.stdout)
+        self.assertIn("pt=", proc.stdout)
         self.assertNotIn("MiClaveSecreta99", proc.stdout)
         self.assertNotIn("MiClaveSecreta99", proc.stderr)
+
+        for pt_mode in ("mbr", "gpt"):
+            proc_pt = subprocess.run(
+                [
+                    "bash",
+                    str(backend),
+                    "--disk",
+                    "/dev/sda",
+                    "--partition-table",
+                    pt_mode,
+                    "--dry-run",
+                ],
+                input="MiClaveSecreta99\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_pt.returncode, 0, msg=proc_pt.stderr)
+            self.assertIn(f"pt={pt_mode}", proc_pt.stdout)
 
     def test_installer_gui_smoke(self) -> None:
         import os
@@ -2046,7 +2066,8 @@ class TestSystemUpdater(unittest.TestCase):
             )
             self.assertEqual(proc_arc.returncode, 0, msg=proc_arc.stderr)
             self.assertIn("PROGRESS:100:", proc_arc.stdout)
-            self.assertIn("new_version=1.18.0", proc_arc.stdout)
+            expected_ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+            self.assertIn(f"new_version={expected_ver}", proc_arc.stdout)
 
     def test_updater_gui_smoke(self) -> None:
         import os

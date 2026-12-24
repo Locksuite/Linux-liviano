@@ -473,6 +473,10 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("findmnt --verify", backend)
         self.assertIn("update-desktop-database", backend)
         self.assertIn("--safe-video-param", backend)
+        self.assertIn("--partition-table", backend)
+        self.assertIn("label: dos", backend)
+
+        self.assertIn("insmod part_msdos", phase08)
 
         phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
         self.assertIn("configure_legacy_nvidia_safe_video", phase01)
@@ -526,6 +530,15 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("fsck.vfat -n", builder)
         self.assertIn("-snapshot", builder)
         self.assertIn("PORTABLE_TARGET_DISK", builder)
+        self.assertIn("label: dos", builder)
+        self.assertIn("type=ef", builder)
+        self.assertIn("bootable", builder)
+        self.assertIn("sfdisk --verify", builder)
+
+        phase08 = (REPO_ROOT / "scripts/08-portable-usb.sh").read_text(encoding="utf-8")
+        self.assertIn("DISK_PTTYPE", phase08)
+        self.assertIn("fdisk", phase08)
+        self.assertIn("sfdisk --no-reread", phase08)
 
         phase06 = (REPO_ROOT / "scripts/06-seguridad-whitelist.sh").read_text(encoding="utf-8")
         self.assertIn("[[ -d /run/systemd/system ]]", phase06)
@@ -533,12 +546,15 @@ class TestRepoIntegrity(unittest.TestCase):
         phase04 = (REPO_ROOT / "scripts/04-hardware-conectividad.sh").read_text(encoding="utf-8")
         self.assertIn("GITHUB_TOKEN", phase04)
         self.assertIn("/run/sshd", phase04)
+        self.assertIn('if [[ -z "$dl_url" ]]; then', phase04)
+        self.assertIn('curl -fsSL --retry 3', phase04)
 
         wf = (REPO_ROOT / ".github/workflows/build-usb-image.yml").read_text(encoding="utf-8")
         self.assertIn("contents: write", wf)
         self.assertIn("build-usb-image.sh", wf)
         self.assertIn("gh release", wf)
         self.assertIn("debootstrap", wf)
+        self.assertIn("fdisk", wf)
 
 
 if __name__ == "__main__":
