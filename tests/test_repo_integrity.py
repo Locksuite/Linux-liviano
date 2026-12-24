@@ -82,6 +82,8 @@ class TestRepoIntegrity(unittest.TestCase):
             "config/polkit-linux-liviano-installer.policy",
             "config/polkit-linux-liviano-updater.policy",
             "VERSION",
+            "scripts/build-usb-image.sh",
+            ".github/workflows/build-usb-image.yml",
             "tools/ui_theme.py",
             "tools/config_mouse.py",
             "tools/config-mouse.desktop",
@@ -511,6 +513,32 @@ class TestRepoIntegrity(unittest.TestCase):
         verify_txt = (REPO_ROOT / "tests/verify.sh").read_text(encoding="utf-8")
         self.assertIn("actualizar-sistema", verify_txt)
         self.assertIn("org.local.linux-liviano-updater.policy", verify_txt)
+
+    def test_usb_image_builder_invariants(self) -> None:
+        builder = (REPO_ROOT / "scripts/build-usb-image.sh").read_text(encoding="utf-8")
+        self.assertIn("set -euo pipefail", builder)
+        self.assertIn("policy-rc.d", builder)
+        self.assertIn("rm -f /usr/sbin/policy-rc.d", builder)
+        self.assertIn("grub-script-check", builder)
+        self.assertIn("squid -k parse", builder)
+        self.assertIn("nft -c -f", builder)
+        self.assertIn("e2fsck -fn", builder)
+        self.assertIn("fsck.vfat -n", builder)
+        self.assertIn("-snapshot", builder)
+        self.assertIn("PORTABLE_TARGET_DISK", builder)
+
+        phase06 = (REPO_ROOT / "scripts/06-seguridad-whitelist.sh").read_text(encoding="utf-8")
+        self.assertIn("[[ -d /run/systemd/system ]]", phase06)
+
+        phase04 = (REPO_ROOT / "scripts/04-hardware-conectividad.sh").read_text(encoding="utf-8")
+        self.assertIn("GITHUB_TOKEN", phase04)
+        self.assertIn("/run/sshd", phase04)
+
+        wf = (REPO_ROOT / ".github/workflows/build-usb-image.yml").read_text(encoding="utf-8")
+        self.assertIn("contents: write", wf)
+        self.assertIn("build-usb-image.sh", wf)
+        self.assertIn("gh release", wf)
+        self.assertIn("debootstrap", wf)
 
 
 if __name__ == "__main__":

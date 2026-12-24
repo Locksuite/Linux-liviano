@@ -1,0 +1,119 @@
+name: Build Portable USB Image (.img.xz)
+
+on:
+  workflow_dispatch:
+    inputs:
+      usb_root_pass:
+        description: 'Contraseña root inicial del pendrive USB (mínimo 6 caracteres)'
+        required: false
+        default: 'linuxliviano'
+        type: string
+      release_tag:
+        description: 'Tag de Release opcional (vacío = v<VERSION>)'
+        required: false
+        default: ''
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-usb-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate bash syntax and run unit tests
+        run: |
+          bash -n scripts/*.sh tools/*.sh tests/verify.sh templates/mis-apps/crear-app.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb python3-tk python3-pil
+          xvfb-run -a -s "-screen 0 1024x600x24" python3 -m unittest discover -s tests -v
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install image build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            debootstrap debian-archive-keyring gdisk parted dosfstools e2fsprogs \
+            xz-utils qemu-system-x86 ovmf netcat-openbsd rsync curl python3
+
+      - name: Resolve version and release tag
+        id: meta
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.release_tag }}" ]]; then
+            TAG="${{ inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "image_name=linux-liviano-usb-${TAG}.img.xz" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify portable USB image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USB_PASS: ${{ inputs.usb_root_pass || 'linuxliviano' }}
+        run: |
+          mkdir -p dist
+          sudo -E \
+            GITHUB_TOKEN="$GITHUB_TOKEN" \
+            LINUX_LIVIANO_COMMIT="${{ github.sha }}" \
+            bash scripts/build-usb-image.sh \
+              --output "dist/${{ steps.meta.outputs.image_name }}" \
+              --usb-root-pass "$USB_PASS"
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+          IMG_NAME: ${{ steps.meta.outputs.image_name }}
+        run: |
+          cat > dist/release-notes.md <<EOF
+          ## Linux-liviano ${TAG} — Imagen USB Portable (lista para grabar con Rufus)
+
+          Esta imagen ya incluye **Debian 13 "Trixie" (64 bits)**, el escritorio XFCE estilo Windows, **Firefox ESR** bloqueado con uBlock Origin y Auto Tab Discard, **SoftMaker FreeOffice 2024**, **LockSuite Lista Blanca Material 3**, **Salud de la PC (CrystalDisk)**, **Asistente Local Offline v2**, **Actualizador sin reinstalar** y el botón **«Instalar Linux-liviano en esta PC»**.
+
+          ### Cómo ponerla en cualquier computadora (sin escribir comandos)
+          1. Descargá **\`${IMG_NAME}\`** de esta página.
+          2. Grabalo en un pendrive de **16 GB o más** con **Rufus** (acepta \`.img.xz\` directo, no hace falta descomprimir).
+          3. Enchufá el pendrive en la PC y arrancá desde USB (\`F12\`, \`F9\`, \`Esc\` o \`F2\`).
+             - *En notebooks viejas con placa NVIDIA (ej. Compaq Presario F500 / GeForce Go 6100):* elegí **«Linux-liviano (Modo Video Seguro - PCs viejas / NVIDIA)»**.
+          4. Ya en el escritorio, hacé doble clic en **«Instalar Linux-liviano en esta PC»**.
+             - Clave \`root\` inicial del pendrive: **\`linuxliviano\`** *(o la que indicaste al compilar).*
+          5. Elegí **idioma/región**, **disco interno** *(el pendrive queda oculto y protegido)* y **tu propia contraseña secreta** (sirve para Lista Blanca, Timeshift y GRUB).
+          6. Tocá **Instalar en esta PC** → esperá al **100%** → **Reiniciar ahora** y sacá el pendrive.
+
+          ### Actualizaciones futuras sin reinstalar
+          - Desde la PC ya instalada abrí **Inicio → Actualizar Linux-liviano** (online desde GitHub o con un paquete \`.tar.gz\` / \`.zip\` en un pendrive). No borra tus archivos, contraseñas ni tu lista blanca.
+
+          ### Verificación automática de este build
+          - \`e2fsck\`, \`fsck.vfat\`, \`sgdisk -v\`, \`grub-script-check\`, \`squid -k parse\`, \`nft -c -f\`, \`sshd -t\` y \`findmnt --verify\`: **OK**.
+          - Prueba real de arranque en **QEMU (Legacy BIOS y UEFI)**: **OK**.
+          - Checksum SHA-256 adjunto en \`${IMG_NAME}.sha256\`.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/${IMG_NAME}" "dist/${IMG_NAME}.sha256" --clobber
+            gh release edit "$TAG" --title "Linux-liviano ${TAG} (USB Portable)" --notes-file dist/release-notes.md --latest
+          else
+            gh release create "$TAG" "dist/${IMG_NAME}" "dist/${IMG_NAME}.sha256" \
+              --title "Linux-liviano ${TAG} (USB Portable)" \
+              --notes-file dist/release-notes.md \
+              --latest
+          fi

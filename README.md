@@ -47,11 +47,18 @@ Linux-liviano/
 
 ---
 
-## Instalación Rápida (Pendrive Vacío + Otra PC)
+## Instalación Fácil por Pendrive (Sin Comandos ni Internet)
 
-Si empezás de cero con un pendrive vacío y otra PC con internet, seguí la **[Guía Completa de Instalación desde Cero](docs/GUIA_INSTALACION_DESDE_CERO.md)** (incluye crear el pendrive portable 100% offline con instalador gráfico, grabar con Rufus, instalar en 4 clics y Modo Video Seguro para PCs viejas).
+1. Descargá **`linux-liviano-usb-v*.img.xz`** desde [**GitHub Releases**](https://github.com/Locksuite/Linux-liviano/releases).
+2. Grabalo en un pendrive de **16 GB o más** con **Rufus**.
+3. Arrancá la PC desde el USB *(en notebooks viejas con NVIDIA, elegí **Modo Video Seguro**)*, abrí **«Instalar Linux-liviano en esta PC»** (clave `root` inicial del pendrive: `linuxliviano`), elegí región, disco interno y tu clave secreta, y al terminar tocá **Reiniciar ahora**.
+4. Para futuras mejoras sin reinstalar: **Inicio → Actualizar Linux-liviano** (desde GitHub o con un paquete `.tar.gz`/`.zip` en USB).
 
-## Prueba Segura en Máquina Virtual (Recomendado)
+La imagen se construye y verifica automáticamente con `scripts/build-usb-image.sh` en [`.github/workflows/build-usb-image.yml`](.github/workflows/build-usb-image.yml) (verificación en chroot + prueba real de arranque en QEMU Legacy BIOS y UEFI). *(Si preferís armar el pendrive manualmente desde cero, mirá la **[Guía Completa de Instalación desde Cero](docs/GUIA_INSTALACION_DESDE_CERO.md)**.)*
+
+---
+
+## Prueba Segura en Máquina Virtual (Opcional)
 
 1. Crear una VM `x86_64` con **2048 MB de RAM**, **2 núcleos CPU** y **30 GB** de disco.
 2. Instalar **Debian 13 Netinst (`amd64`)** oficial. En `tasksel`, **desmarcar todo entorno de escritorio** y dejar solo *Utilidades estándar del sistema*.

@@ -86,13 +86,13 @@ Esta notebook está configurada para sentirse familiar como Windows, consumir me
 
 ## 6. Instalar Linux-liviano en una PC desde el Pendrive (100% Sin Internet)
 
-> **¿Empezás con un pendrive vacío y otra PC?** Seguí primero la [Guía Completa de Instalación desde Cero](./GUIA_INSTALACION_DESDE_CERO.md) para preparar el pendrive portable o instalar sin VirtualBox.
+> **¿Preferís el paso a paso manual desde cero?** Consultá la [Guía Completa de Instalación desde Cero](./GUIA_INSTALACION_DESDE_CERO.md).
 
-Cuando el pendrive portable fue preparado con `scripts/08-portable-usb.sh`, podés instalar todo el sistema en cualquier PC/notebook `amd64` sin escribir comandos ni necesitar internet:
+Descargá el archivo **`linux-liviano-usb-v*.img.xz`** desde **GitHub Releases** (`https://github.com/Locksuite/Linux-liviano/releases`) y grabalo en un pendrive de **16 GB o más** con **Rufus** (acepta `.img.xz` directo, sin descomprimir). Después podés instalar todo el sistema en cualquier PC/notebook `amd64` sin escribir comandos ni necesitar internet:
 
 1. **Iniciá desde el pendrive** (tecla `F12`, `Esc`, `F9` o `F2` según la marca).
-   - *Si la pantalla se ve con rayas o se congela (típico en notebooks viejas con NVIDIA GeForce Go 6100/C51):* elegí en el menú de arranque **«Linux-liviano (Modo Video Seguro — PCs viejas / NVIDIA)»**.
-2. Ya en el escritorio, abrí **«Instalar Linux-liviano en esta PC»** desde el **Escritorio** o el menú Inicio e ingresá la clave `root` del pendrive.
+   - *Si la pantalla se ve con rayas o se congela (típico en notebooks viejas con NVIDIA GeForce Go 6100/C51):* elegí en el menú de arranque **«Linux-liviano (Modo Video Seguro - PCs viejas / NVIDIA)»**.
+2. Ya en el escritorio, abrí **«Instalar Linux-liviano en esta PC»** desde el **Escritorio** o el menú Inicio e ingresá la clave `root` del pendrive (`linuxliviano` por defecto en el build automático).
 3. En la ventana única elegí:
    - **Idioma, región y teclado** (por defecto Argentina / `latam`).
    - **Disco interno destino** (el pendrive queda oculto y protegido automáticamente).

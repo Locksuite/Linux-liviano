@@ -10,13 +10,17 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${REPO_ROOT}/lib/common.sh"
 
 detect_storage_layout() {
-    ROOT_DEV="$(findmnt -no SOURCE /)"
+    ROOT_DEV="${PORTABLE_ROOT_DEV:-$(findmnt -no SOURCE /)}"
     [[ -b "$ROOT_DEV" ]] || die "No se pudo determinar el dispositivo raíz (/): '$ROOT_DEV'"
 
-    local disk_name
-    disk_name="$(lsblk -no PKNAME "$ROOT_DEV" | head -n 1 || true)"
-    [[ -n "$disk_name" ]] || die "No se pudo determinar el disco padre de '$ROOT_DEV'"
-    TARGET_DISK="/dev/${disk_name}"
+    local disk_name=""
+    if [[ -n "${PORTABLE_TARGET_DISK:-}" ]]; then
+        TARGET_DISK="$PORTABLE_TARGET_DISK"
+    else
+        disk_name="$(lsblk -no PKNAME "$ROOT_DEV" | head -n 1 || true)"
+        [[ -n "$disk_name" ]] || die "No se pudo determinar el disco padre de '$ROOT_DEV'"
+        TARGET_DISK="/dev/${disk_name}"
+    fi
     [[ -b "$TARGET_DISK" ]] || die "Disco objetivo inválido: '$TARGET_DISK'"
 
     local pttype
@@ -28,7 +32,7 @@ detect_storage_layout() {
     if ! mountpoint -q /boot/efi; then
         die "/boot/efi no está montado. Se requiere una partición EFI FAT32 montada en /boot/efi."
     fi
-    ESP_DEV="$(findmnt -no SOURCE /boot/efi)"
+    ESP_DEV="${PORTABLE_ESP_DEV:-$(findmnt -no SOURCE /boot/efi)}"
     [[ -b "$ESP_DEV" ]] || die "No se pudo determinar el dispositivo EFI (/boot/efi): '$ESP_DEV'"
 
     ROOT_UUID="$(blkid -s UUID -o value "$ROOT_DEV")"
@@ -66,7 +70,7 @@ install_portable_packages() {
         firmware-intel-graphics firmware-amd-graphics \
         firmware-intel-sound firmware-sof-signed \
         firmware-iwlwifi firmware-realtek firmware-atheros \
-        alsa-ucm-conf; do
+        alsa-ucm-conf thermald i965-va-driver intel-media-va-driver mesa-va-drivers; do
         if apt_pkg_available "$pkg"; then
             fw_pkgs+=("$pkg")
         fi
@@ -275,7 +279,7 @@ install_offline_disk_installer() {
         mkdir -p /etc/linux-liviano
         local repo_ver repo_commit
         repo_ver="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
-        repo_commit="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
+        repo_commit="${LINUX_LIVIANO_COMMIT:-$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || true)}"
         python3 "${REPO_ROOT}/tools/actualizar_sistema_core.py" \
             --write-version "$repo_ver" \
             --commit "$repo_commit" \

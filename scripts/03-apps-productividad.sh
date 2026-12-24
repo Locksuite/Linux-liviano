@@ -352,6 +352,7 @@ main() {
     # Evitar escaneo diario de disco en HDDs viejos de 5400 rpm (FSearch y Buscador Avanzado cubren la búsqueda)
     if command -v systemctl >/dev/null 2>&1; then
         systemctl disable --now plocate-updatedb.timer >/dev/null 2>&1 || true
+        systemctl disable plocate-updatedb.timer >/dev/null 2>&1 || true
     fi
 
     if command -v update-desktop-database >/dev/null 2>&1; then

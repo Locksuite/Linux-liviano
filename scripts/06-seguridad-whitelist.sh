@@ -83,8 +83,12 @@ configure_nftables() {
     chmod 0644 /etc/nftables.conf
 
     enable_service_now nftables
-    nft -f /etc/nftables.conf
-    log_ok "Firewall nftables aplicado y habilitado."
+    if [[ -d /run/systemd/system ]]; then
+        nft -f /etc/nftables.conf
+        log_ok "Firewall nftables aplicado y habilitado."
+    else
+        log_info "Entorno chroot sin systemd activo: nftables validado con nft -c -f y habilitado para el primer arranque."
+    fi
 }
 
 obtain_grub_hash() {

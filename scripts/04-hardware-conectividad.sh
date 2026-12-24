@@ -17,7 +17,11 @@ install_github_deb() {
 
     local api_url="https://api.github.com/repos/${repo}/releases/latest"
     local dl_url=""
-    dl_url="$(curl -fsSL --connect-timeout 15 "$api_url" 2>/dev/null | python3 -c "
+    local curl_auth=()
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        curl_auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    fi
+    dl_url="$(curl -fsSL --connect-timeout 15 "${curl_auth[@]}" "$api_url" 2>/dev/null | python3 -c "
 import json, re, sys
 raw = sys.stdin.read().strip()
 if not raw:
@@ -154,6 +158,7 @@ main() {
     # Desactivar daemons innecesarios en reposo (ahorra RAM y wakeups mDNS)
     if command -v systemctl >/dev/null 2>&1; then
         systemctl disable --now saned.socket saned.service cups-browsed.service >/dev/null 2>&1 || true
+        systemctl disable saned.socket saned.service cups-browsed.service >/dev/null 2>&1 || true
     fi
 
     install_file "${REPO_ROOT}/tools/compartir_wifi.py" /usr/local/bin/compartir-wifi 0755
@@ -226,6 +231,7 @@ PYEOF
     mkdir -p /etc/ssh/sshd_config.d
     sed "s/__USER__/${TARGET_USER}/g" "${REPO_ROOT}/config/sshd-lan-only.conf" > /etc/ssh/sshd_config.d/99-lan-only.conf
     chmod 0644 /etc/ssh/sshd_config.d/99-lan-only.conf
+    mkdir -p /run/sshd
     sshd -t
     restart_service_if_running ssh || true
 

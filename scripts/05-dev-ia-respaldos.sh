@@ -105,7 +105,7 @@ PYEOF
         mkdir -p /etc/linux-liviano
         local repo_ver repo_commit
         repo_ver="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
-        repo_commit="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
+        repo_commit="${LINUX_LIVIANO_COMMIT:-$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || true)}"
         python3 "${REPO_ROOT}/tools/actualizar_sistema_core.py" \
             --write-version "$repo_ver" \
             --commit "$repo_commit" \
