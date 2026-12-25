@@ -246,8 +246,9 @@ configure_legacy_nvidia_safe_video() {
     if [[ -z "$gpu_line" ]]; then
         return 0
     fi
-    if grep -q 'nouveau\.modeset=0' /etc/default/grub; then
-        log_ok "GPU NVIDIA antigua detectada; nouveau.modeset=0 ya está configurado en /etc/default/grub."
+    if grep -qE '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bnomodeset\b[^"]*"' /etc/default/grub \
+        && grep -qE '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bnouveau\.modeset=0\b[^"]*"' /etc/default/grub; then
+        log_ok "GPU NVIDIA antigua detectada; nomodeset nouveau.modeset=0 ya está configurado en /etc/default/grub."
         return 0
     fi
 
@@ -265,21 +266,22 @@ for ln in lines:
     m = re.match(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"\s*$', ln)
     if m:
         found = True
-        params = m.group(1).strip()
-        if "nouveau.modeset=0" not in params.split():
-            params = f"{params} nouveau.modeset=0".strip()
-        out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{params}"')
+        tokens = m.group(1).strip().split()
+        for needed in ("nomodeset", "nouveau.modeset=0"):
+            if needed not in tokens:
+                tokens.append(needed)
+        out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{" ".join(tokens)}"')
     else:
         out.append(ln)
 if not found:
-    out.append('GRUB_CMDLINE_LINUX_DEFAULT="quiet nouveau.modeset=0"')
+    out.append('GRUB_CMDLINE_LINUX_DEFAULT="quiet nomodeset nouveau.modeset=0"')
 p.write_text("\n".join(out) + "\n", encoding="utf-8")
 PYEOF
 
     if command -v update-grub >/dev/null 2>&1; then
-        update-grub >/dev/null 2>&1 || log_warn "update-grub reportó advertencias tras agregar nouveau.modeset=0."
+        update-grub >/dev/null 2>&1 || log_warn "update-grub reportó advertencias tras agregar nomodeset nouveau.modeset=0."
     fi
-    log_ok "GPU NVIDIA antigua detectada (${gpu_line}): nouveau.modeset=0 activado para evitar congelamientos."
+    log_ok "GPU NVIDIA antigua detectada (${gpu_line}): nomodeset nouveau.modeset=0 activado para evitar congelamientos o consola sin escritorio."
 }
 
 main() {

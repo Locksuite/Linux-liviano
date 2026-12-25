@@ -16,7 +16,7 @@ REDSHIFT_LAT="-34.60"
 REDSHIFT_LON="-58.38"
 TARGET_USER="usuario"
 SAFE_VIDEO="0"
-SAFE_VIDEO_PARAM="nouveau.modeset=0"
+SAFE_VIDEO_PARAM="nomodeset nouveau.modeset=0"
 PARTITION_TABLE="auto"
 EFFECTIVE_PT="mbr"
 DRY_RUN=0
@@ -52,7 +52,7 @@ Opciones:
   --lon VALOR               Longitud para Redshift offline (default: -58.38)
   --user NOMBRE             Usuario cotidiano con auto-login (default: usuario)
   --safe-video 0|1          Activar Modo Video Seguro en GRUB (default: 0)
-  --safe-video-param VAL    nouveau.modeset=0 o nomodeset (default: nouveau.modeset=0)
+  --safe-video-param VAL    nomodeset nouveau.modeset=0, nouveau.modeset=0 o nomodeset (default: nomodeset nouveau.modeset=0)
   --partition-table MODO    Tabla de particiones: auto|mbr|gpt (default: auto)
   --dry-run                 Validar parámetros y simular sin modificar discos
   -h, --help                Mostrar esta ayuda
@@ -94,7 +94,7 @@ while [[ "$#" -gt 0 ]]; do
             shift 2
             ;;
         --safe-video-param)
-            SAFE_VIDEO_PARAM="${2:-nouveau.modeset=0}"
+            SAFE_VIDEO_PARAM="${2:-nomodeset nouveau.modeset=0}"
             shift 2
             ;;
         --partition-table)
@@ -177,7 +177,7 @@ validate_inputs() {
     [[ -n "$TARGET_DISK" ]] || die "Falta el parámetro obligatorio --disk."
     [[ "$TARGET_DISK" =~ $VALID_DISK_RE ]] || die "Disco destino inválido: $TARGET_DISK"
     [[ "$SAFE_VIDEO" == "0" || "$SAFE_VIDEO" == "1" ]] || die "--safe-video debe ser 0 o 1."
-    [[ "$SAFE_VIDEO_PARAM" == "nouveau.modeset=0" || "$SAFE_VIDEO_PARAM" == "nomodeset" ]] || \
+    [[ "$SAFE_VIDEO_PARAM" == "nomodeset nouveau.modeset=0" || "$SAFE_VIDEO_PARAM" == "nouveau.modeset=0" || "$SAFE_VIDEO_PARAM" == "nomodeset" ]] || \
         die "--safe-video-param inválido: $SAFE_VIDEO_PARAM"
     [[ "$PARTITION_TABLE" == "auto" || "$PARTITION_TABLE" == "mbr" || "$PARTITION_TABLE" == "gpt" ]] || \
         die "--partition-table inválido: $PARTITION_TABLE (usar auto, mbr o gpt)"
@@ -367,12 +367,15 @@ clone_system() {
         --exclude=/usr/share/applications/instalar-en-disco.desktop
         --exclude=/usr/share/polkit-1/actions/org.local.linux-liviano-installer.policy
         --exclude=/usr/local/bin/instalar-en-disco
+        --exclude=/usr/local/bin/linux-liviano-trust-desktop
         --exclude=/usr/local/sbin/linux-liviano-install-disk.sh
         --exclude=/usr/local/lib/linux-liviano/instalar_en_disco_core.py
         --exclude=/home/*/Escritorio/instalar-en-disco.desktop
         --exclude=/home/*/Desktop/instalar-en-disco.desktop
+        --exclude=/home/*/.config/autostart/linux-liviano-trust-desktop.desktop
         --exclude=/etc/skel/Escritorio/instalar-en-disco.desktop
         --exclude=/etc/skel/Desktop/instalar-en-disco.desktop
+        --exclude=/etc/skel/.config/autostart/linux-liviano-trust-desktop.desktop
         --exclude=/etc/linux-liviano-live-usb
     )
     local rc=0
@@ -523,6 +526,10 @@ configure_security_and_bootloader() {
     elif chroot "$MNT" command -v dbus-uuidgen >/dev/null 2>&1; then
         chroot "$MNT" dbus-uuidgen --ensure=/etc/machine-id >/dev/null 2>&1 || true
     fi
+    if [[ -f "${MNT}/etc/machine-id" ]]; then
+        mkdir -p "${MNT}/var/lib/dbus"
+        ln -sf /etc/machine-id "${MNT}/var/lib/dbus/machine-id"
+    fi
     if chroot "$MNT" command -v ssh-keygen >/dev/null 2>&1; then
         chroot "$MNT" ssh-keygen -A >/dev/null 2>&1 || true
     fi
@@ -640,7 +647,9 @@ for ln in lines:
         found = True
         tokens = [t for t in m.group(1).strip().split() if t not in ("nouveau.modeset=0", "nomodeset")]
         if safe_video:
-            tokens.append(safe_param)
+            for tok in safe_param.split():
+                if tok not in tokens:
+                    tokens.append(tok)
         out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{" ".join(tokens)}"')
     else:
         out.append(ln)

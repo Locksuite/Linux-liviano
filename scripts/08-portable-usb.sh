@@ -319,6 +319,54 @@ install_offline_disk_installer() {
         done
     fi
 
+    # Helper oneshot (0 MB residente) para marcar como confiable el lanzador del Escritorio en XFCE 4.20
+    cat > /usr/local/bin/linux-liviano-trust-desktop <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ -f /etc/linux-liviano-live-usb ]] || exit 0
+command -v gio >/dev/null 2>&1 || exit 0
+command -v sha256sum >/dev/null 2>&1 || exit 0
+
+for f in "${HOME}/Escritorio/instalar-en-disco.desktop" "${HOME}/Desktop/instalar-en-disco.desktop"; do
+    if [[ -f "$f" ]]; then
+        chmod +x "$f" 2>/dev/null || true
+        sha="$(sha256sum "$f" | awk '{print $1}')"
+        if [[ -n "$sha" ]]; then
+            gio set -t string "$f" metadata::xfce-exe-checksum "$sha" 2>/dev/null || true
+        fi
+    fi
+done
+EOF
+    chmod 0755 /usr/local/bin/linux-liviano-trust-desktop
+    chown root:root /usr/local/bin/linux-liviano-trust-desktop
+
+    local trust_autostart_dirs=("/etc/skel/.config/autostart")
+    local user_autostart_dir=""
+    if [[ -n "$target_user" ]] && id "$target_user" >/dev/null 2>&1; then
+        user_autostart_dir="$(user_home "$target_user")/.config/autostart"
+        trust_autostart_dirs+=("$user_autostart_dir")
+    fi
+    local trust_autostart_dir
+    for trust_autostart_dir in "${trust_autostart_dirs[@]}"; do
+        mkdir -p "$trust_autostart_dir"
+        cat > "${trust_autostart_dir}/linux-liviano-trust-desktop.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Confiar lanzador de instalación USB
+Comment=Marca como confiable el acceso directo de instalación en el Escritorio (0 MB residente)
+Exec=/usr/local/bin/linux-liviano-trust-desktop
+Terminal=false
+OnlyShowIn=XFCE;
+StartupNotify=false
+EOF
+        chmod 0644 "${trust_autostart_dir}/linux-liviano-trust-desktop.desktop"
+        if [[ -n "$user_autostart_dir" && "$trust_autostart_dir" == "$user_autostart_dir" ]]; then
+            chown "${target_user}:${target_user}" "${trust_autostart_dir}/linux-liviano-trust-desktop.desktop" || true
+        fi
+    done
+
     if [[ ! -f /etc/linux-liviano/version.json && -f "${REPO_ROOT}/tools/actualizar_sistema_core.py" && -f "${REPO_ROOT}/VERSION" ]]; then
         mkdir -p /etc/linux-liviano
         local repo_ver repo_commit
@@ -364,7 +412,7 @@ menuentry 'Linux-liviano (Modo Video Seguro - PCs viejas / NVIDIA)' --unrestrict
     insmod part_gpt
     insmod ext2
     search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
-    echo 'Cargando kernel en Modo Video Seguro (nouveau.modeset=0)...'
+    echo 'Cargando kernel en Modo Video Seguro (nomodeset nouveau.modeset=0)...'
     linux /boot/vmlinuz-${kver} root=UUID=${ROOT_UUID} ro quiet nomodeset nouveau.modeset=0
 ENTRY
 if [ -f "$initrd_file" ]; then

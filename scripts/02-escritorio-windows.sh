@@ -62,7 +62,7 @@ main() {
         xfce4-whiskermenu-plugin xfce4-clipman-plugin xfce4-screenshooter \
         xfce4-systemload-plugin redshift lxpolkit polkitd "$polkit_pkg" \
         papirus-icon-theme arc-theme galculator xclip dbus-x11 \
-        python3-tk libnotify-bin desktop-file-utils xdg-utils \
+        python3-tk libnotify-bin libglib2.0-bin desktop-file-utils xdg-utils \
         xdg-user-dirs xdg-user-dirs-gtk \
         "${extra_gui_pkgs[@]}"
 
@@ -153,7 +153,11 @@ Name=LXPolKit (XFCE)
 Comment=Agente de autenticación gráfica para acciones administrativas
 Exec=lxpolkit
 Terminal=false
+Hidden=false
+NoDisplay=false
+NotShowIn=
 OnlyShowIn=XFCE;LXDE;
+X-XFCE-Autostart-Override=true
 EOF
         chmod 0644 "${base_target}/autostart/lxpolkit.desktop"
 

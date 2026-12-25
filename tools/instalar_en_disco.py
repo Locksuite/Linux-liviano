@@ -44,7 +44,7 @@ class InstallerApp:
         self.target_user = core.detect_autologin_user()
         self.disks: list[core.DiskInfo] = []
         self.boot_disk: str = ""
-        self.safe_video_param: str = "nouveau.modeset=0"
+        self.safe_video_param: str = core.SAFE_VIDEO_PARAM_LEGACY_NVIDIA
         self.installing = False
         self.install_done = False
 
@@ -296,7 +296,7 @@ class InstallerApp:
         c4_outer.pack(fill=tk.X, pady=(0, 4))
         self.safe_video_chk = tk.Checkbutton(
             c4,
-            text="Activar Modo Video Seguro (nouveau.modeset=0) — ideal para PCs viejas / NVIDIA",
+            text="Activar Modo Video Seguro (nomodeset nouveau.modeset=0) — ideal para PCs viejas / NVIDIA",
             variable=self.safe_video_var,
             bg=ui_theme.BG_CARD,
             fg=ui_theme.FG_TITLE,

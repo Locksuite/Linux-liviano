@@ -241,6 +241,7 @@ backup_critical_state() {
         /etc/ssh/sshd_config.d/99-lan-only.conf \
         /etc/firefox/policies/policies.json \
         /etc/whitelist/config.json \
+        /etc/default/grub \
         /etc/linux-liviano/version.json; do
         if [[ -f "$f" ]]; then
             local rel="${f#/}"
@@ -264,6 +265,58 @@ restore_file_from_backup() {
     local rel="${target#/}"
     if [[ -f "${bdir}/${rel}" ]]; then
         cp -a "${bdir}/${rel}" "$target"
+    fi
+}
+
+repair_legacy_nvidia_grub_cmdline() {
+    local bdir="$1"
+    [[ -f /etc/default/grub ]] || return 0
+    if ! grep -qE '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bnouveau\.modeset=0\b[^"]*"' /etc/default/grub; then
+        return 0
+    fi
+    if grep -qE '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bnomodeset\b[^"]*"' /etc/default/grub; then
+        return 0
+    fi
+
+    python3 - /etc/default/grub <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+out = []
+changed = False
+for ln in lines:
+    m = re.match(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"\s*$', ln)
+    if m:
+        tokens = m.group(1).strip().split()
+        if "nouveau.modeset=0" in tokens and "nomodeset" not in tokens:
+            idx = tokens.index("nouveau.modeset=0")
+            tokens.insert(idx, "nomodeset")
+            changed = True
+        out.append(f'GRUB_CMDLINE_LINUX_DEFAULT="{" ".join(tokens)}"')
+    else:
+        out.append(ln)
+if changed:
+    p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+
+    if command -v update-grub >/dev/null 2>&1; then
+        if ! update-grub >/dev/null 2>&1; then
+            restore_file_from_backup "$bdir" /etc/default/grub
+            update-grub >/dev/null 2>&1 || true
+            die "update-grub falló al reparar nomodeset en /etc/default/grub; se restauró el respaldo."
+        fi
+        if [[ -f /boot/grub/grub.cfg ]]; then
+            chmod 0600 /boot/grub/grub.cfg
+            if command -v grub-script-check >/dev/null 2>&1 && ! grub-script-check /boot/grub/grub.cfg >/dev/null 2>&1; then
+                restore_file_from_backup "$bdir" /etc/default/grub
+                update-grub >/dev/null 2>&1 || true
+                chmod 0600 /boot/grub/grub.cfg 2>/dev/null || true
+                die "grub-script-check falló tras reparar nomodeset; se restauró /etc/default/grub."
+            fi
+        fi
     fi
 }
 
@@ -411,6 +464,42 @@ apply_update_from_tree() {
     if [[ -d /etc/firefox/policies ]]; then
         update_firefox_policies "${src_root}/config/firefox-policies.json"
     fi
+
+    # Reparar autostart de lxpolkit en XFCE 4.20 (Debian 13 trae NotShowIn=XFCE en /etc/xdg/autostart)
+    local autostart_dirs=("/etc/skel/.config/autostart")
+    local user_autostart_dir=""
+    if [[ -n "$target_user" ]]; then
+        local home_dir_polkit
+        home_dir_polkit="$(getent passwd "$target_user" | cut -d: -f6)"
+        if [[ -n "$home_dir_polkit" && -d "$home_dir_polkit" ]]; then
+            user_autostart_dir="${home_dir_polkit}/.config/autostart"
+            autostart_dirs+=("$user_autostart_dir")
+        fi
+    fi
+    local autostart_dir
+    for autostart_dir in "${autostart_dirs[@]}"; do
+        mkdir -p "$autostart_dir"
+        cat > "${autostart_dir}/lxpolkit.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=LXPolKit (XFCE)
+Comment=Agente de autenticación gráfica para acciones administrativas
+Exec=lxpolkit
+Terminal=false
+Hidden=false
+NoDisplay=false
+NotShowIn=
+OnlyShowIn=XFCE;LXDE;
+X-XFCE-Autostart-Override=true
+EOF
+        chmod 0644 "${autostart_dir}/lxpolkit.desktop"
+        if [[ -n "$user_autostart_dir" && "$autostart_dir" == "$user_autostart_dir" ]]; then
+            chown "${target_user}:${target_user}" "${autostart_dir}/lxpolkit.desktop" 2>/dev/null || true
+        fi
+    done
+
+    repair_legacy_nvidia_grub_cmdline "$bdir"
 
     progress 76 "Validando Squid, firewall nftables y SSH con rollback automático..."
     # Squid

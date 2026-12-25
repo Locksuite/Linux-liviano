@@ -1830,7 +1830,14 @@ class TestOfflineDiskInstaller(unittest.TestCase):
             cmdline_text="BOOT_IMAGE=/boot/vmlinuz quiet nomodeset",
         )
         self.assertTrue(rec_c51)
-        self.assertEqual(param_c51, "nouveau.modeset=0")
+        self.assertEqual(param_c51, "nomodeset nouveau.modeset=0")
+
+        rec_nouveau_cmd, param_nouveau_cmd, _ = instalar_en_disco_core.detect_safe_video_recommendation(
+            lspci_text="",
+            cmdline_text="BOOT_IMAGE=/boot/vmlinuz quiet nouveau.modeset=0",
+        )
+        self.assertTrue(rec_nouveau_cmd)
+        self.assertEqual(param_nouveau_cmd, "nomodeset nouveau.modeset=0")
 
         rec_nomodeset, param_nomodeset, _ = instalar_en_disco_core.detect_safe_video_recommendation(
             lspci_text="00:02.0 VGA compatible controller: Intel Corporation Iris Xe",
@@ -1877,9 +1884,12 @@ class TestOfflineDiskInstaller(unittest.TestCase):
             "administrador",
             safe_video=True,
             dry_run=True,
+            safe_video_param="nomodeset nouveau.modeset=0",
         )
         self.assertIn("--safe-video", cmd)
         self.assertIn("1", cmd)
+        self.assertIn("--safe-video-param", cmd)
+        self.assertIn("nomodeset nouveau.modeset=0", cmd)
         self.assertIn("--dry-run", cmd)
         self.assertNotIn("MiSuperClaveSecreta", " ".join(cmd))
 
@@ -1905,6 +1915,8 @@ class TestOfflineDiskInstaller(unittest.TestCase):
                 "administrador",
                 "--safe-video",
                 "1",
+                "--safe-video-param",
+                "nomodeset nouveau.modeset=0",
                 "--dry-run",
             ],
             input="MiClaveSecreta99\n",
@@ -1915,9 +1927,29 @@ class TestOfflineDiskInstaller(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("PROGRESS:100:", proc.stdout)
         self.assertIn("safe_video=1", proc.stdout)
+        self.assertIn("safe_video_param=nomodeset nouveau.modeset=0", proc.stdout)
         self.assertIn("pt=", proc.stdout)
         self.assertNotIn("MiClaveSecreta99", proc.stdout)
         self.assertNotIn("MiClaveSecreta99", proc.stderr)
+
+        proc_bad = subprocess.run(
+            [
+                "bash",
+                str(backend),
+                "--disk",
+                "/dev/sda",
+                "--safe-video",
+                "1",
+                "--safe-video-param",
+                "invalid=1",
+                "--dry-run",
+            ],
+            input="MiClaveSecreta99\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc_bad.returncode, 0)
 
         for pt_mode in ("mbr", "gpt"):
             proc_pt = subprocess.run(

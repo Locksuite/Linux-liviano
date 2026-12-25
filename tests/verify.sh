@@ -396,10 +396,20 @@ for opt_bin in pdfarranger baobab keepassxc simple-scan arandr xzoom \
 done
 
 USER_HOME_DIR="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-if [[ -f "${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop" ]]; then
-    pass "Agente Polkit gráfico (lxpolkit) configurado en autostart XFCE"
+LXPOLKIT_AUTOSTART="${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop"
+if [[ -f "$LXPOLKIT_AUTOSTART" ]] \
+    && grep -q '^X-XFCE-Autostart-Override=true$' "$LXPOLKIT_AUTOSTART" \
+    && grep -q '^NotShowIn=$' "$LXPOLKIT_AUTOSTART"; then
+    pass "Agente Polkit gráfico (lxpolkit) configurado en autostart XFCE con override"
 else
-    fail "Falta ${USER_HOME_DIR}/.config/autostart/lxpolkit.desktop (pkexec GUI puede no pedir clave)"
+    fail "Falta o está incompleto ${LXPOLKIT_AUTOSTART} (requiere NotShowIn= y X-XFCE-Autostart-Override=true en XFCE 4.20)"
+fi
+if pgrep -u "$TARGET_USER" -x xfce4-session >/dev/null 2>&1; then
+    if pgrep -u "$TARGET_USER" -x lxpolkit >/dev/null 2>&1; then
+        pass "Proceso lxpolkit activo en la sesión XFCE de '${TARGET_USER}'"
+    else
+        fail "xfce4-session está activo pero lxpolkit NO está corriendo para '${TARGET_USER}'"
+    fi
 fi
 
 if [[ -f "${USER_HOME_DIR}/.config/autostart/mouse-config-apply.desktop" ]]; then

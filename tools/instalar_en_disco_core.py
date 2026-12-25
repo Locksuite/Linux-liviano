@@ -49,6 +49,12 @@ LEGACY_NVIDIA_TOKENS = (
     "g73",
     "quadro nvs",
 )
+SAFE_VIDEO_PARAM_LEGACY_NVIDIA = "nomodeset nouveau.modeset=0"
+ALLOWED_SAFE_VIDEO_PARAMS = (
+    SAFE_VIDEO_PARAM_LEGACY_NVIDIA,
+    "nouveau.modeset=0",
+    "nomodeset",
+)
 
 
 @dataclass(frozen=True)
@@ -347,7 +353,7 @@ def detect_safe_video_recommendation(
     """Detecta si conviene activar Modo Video Seguro y qué parámetro de kernel usar.
 
     Retorna (recommended, kernel_param, reason), donde kernel_param es
-    'nouveau.modeset=0' o 'nomodeset'.
+    'nomodeset nouveau.modeset=0', 'nouveau.modeset=0' o 'nomodeset'.
     """
     if cmdline_text is None:
         cmdline_path = Path("/proc/cmdline")
@@ -386,17 +392,17 @@ def detect_safe_video_recommendation(
                 desc = desc[:61] + "..."
             return (
                 True,
-                "nouveau.modeset=0",
-                f"GPU NVIDIA antigua detectada ({desc}) — recomendado para evitar pantalla con rayas",
+                SAFE_VIDEO_PARAM_LEGACY_NVIDIA,
+                f"GPU NVIDIA antigua detectada ({desc}) — recomendado para evitar pantalla con rayas o consola sin escritorio",
             )
 
     cmd_tokens = cmdline_text.lower().split()
     if "nouveau.modeset=0" in cmd_tokens:
-        return True, "nouveau.modeset=0", "Arranque actual en Modo Video Seguro"
+        return True, SAFE_VIDEO_PARAM_LEGACY_NVIDIA, "Arranque actual en Modo Video Seguro (nomodeset nouveau.modeset=0)"
     if "nomodeset" in cmd_tokens:
         return True, "nomodeset", "Arranque actual en Modo Video Seguro (nomodeset)"
 
-    return False, "nouveau.modeset=0", ""
+    return False, SAFE_VIDEO_PARAM_LEGACY_NVIDIA, ""
 
 
 def detect_legacy_nvidia_gpu(
@@ -487,7 +493,7 @@ def build_install_command(
     target_user: str,
     safe_video: bool,
     dry_run: bool = False,
-    safe_video_param: str = "nouveau.modeset=0",
+    safe_video_param: str = SAFE_VIDEO_PARAM_LEGACY_NVIDIA,
 ) -> list[str]:
     """Construye la lista de argumentos para el backend privilegiado SIN la contraseña."""
     cmd = [
@@ -509,7 +515,7 @@ def build_install_command(
         "--safe-video",
         "1" if safe_video else "0",
     ]
-    if safe_video and safe_video_param in ("nouveau.modeset=0", "nomodeset"):
+    if safe_video and safe_video_param in ALLOWED_SAFE_VIDEO_PARAMS:
         cmd.extend(["--safe-video-param", safe_video_param])
     if dry_run:
         cmd.append("--dry-run")

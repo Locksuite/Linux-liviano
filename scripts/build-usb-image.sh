@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
-VERSION_STR="1.18.1"
+VERSION_STR="1.18.2"
 if [[ -f "${REPO_ROOT}/VERSION" ]]; then
     VERSION_STR="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
 fi
@@ -433,6 +433,13 @@ for bad_grp in sudo adm wheel; do
         exit 1
     fi
 done
+
+test -u /usr/bin/pkexec
+test -u /usr/lib/polkit-1/polkit-agent-helper-1
+grep -q "^X-XFCE-Autostart-Override=true$" "/home/${TARGET_USER}/.config/autostart/lxpolkit.desktop"
+grep -q "^NotShowIn=$" "/home/${TARGET_USER}/.config/autostart/lxpolkit.desktop"
+test -x /usr/local/bin/linux-liviano-trust-desktop
+command -v gio >/dev/null 2>&1
 '
     log "Verificación estructural en chroot: OK."
 }
@@ -503,6 +510,220 @@ except Exception:
     return 1
 }
 
+stop_qemu_pidfile() {
+    local pidfile="$1"
+    if [[ -f "$pidfile" ]]; then
+        local qpid=""
+        qpid="$(tr -d '[:space:]' < "$pidfile" 2>/dev/null || true)"
+        if [[ "$qpid" =~ ^[0-9]+$ ]]; then
+            kill "$qpid" >/dev/null 2>&1 || true
+            local _i
+            for _i in 1 2 3 4 5; do
+                kill -0 "$qpid" >/dev/null 2>&1 || break
+                sleep 1
+            done
+            kill -9 "$qpid" >/dev/null 2>&1 || true
+        fi
+        rm -f "$pidfile" >/dev/null 2>&1 || true
+    fi
+}
+
+verify_qemu_live_session() {
+    local port="$1"
+    if ! command -v ssh >/dev/null 2>&1 || ! command -v sshpass >/dev/null 2>&1; then
+        warn "ssh/sshpass no disponibles en el host; omitiendo verificación de sesión gráfica en vivo dentro de QEMU."
+        return 0
+    fi
+
+    log "Verificando sesión gráfica, LightDM, XFCE, lxpolkit y polkitd en vivo dentro de QEMU..."
+    local remote_script
+    read -r -d '' remote_script <<'REMOTEOF' || true
+set -euo pipefail
+IFS= read -r ROOT_PW
+export ROOT_PW
+U="${TARGET_USER}"
+H="/home/${U}"
+export U H
+
+dump_diag() {
+    echo "=== DIAG: ps -ef ===" >&2
+    ps -ef >&2 || true
+    echo "=== DIAG: loginctl list-sessions ===" >&2
+    loginctl list-sessions --no-pager >&2 || true
+    echo "=== DIAG: ~/.xsession-errors ===" >&2
+    cat "${H}/.xsession-errors" >&2 || true
+    echo "=== DIAG: desktop launcher gio info ===" >&2
+    gio info "${H}/Escritorio/instalar-en-disco.desktop" >&2 || true
+}
+
+ready=0
+for _try in $(seq 1 30); do
+    if systemctl is-active --quiet lightdm polkit squid nftables NetworkManager \
+        && pgrep -u "$U" -x xfce4-session >/dev/null 2>&1 \
+        && pgrep -u "$U" -x lxpolkit >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 2
+done
+if [[ "$ready" -ne 1 ]]; then
+    echo "ERROR: Timeout esperando lightdm/polkit/squid/nftables/NetworkManager/xfce4-session/lxpolkit." >&2
+    dump_diag
+    exit 1
+fi
+echo "[QEMU-LIVE] Servicios base + xfce4-session + lxpolkit activos: OK"
+
+# Verificar sesión activa en systemd-logind
+sess_ok=0
+while read -r sid _uid suser _rest; do
+    [[ "$suser" == "$U" && -n "$sid" ]] || continue
+    s_active="$(loginctl show-session "$sid" -p Active --value 2>/dev/null || true)"
+    s_state="$(loginctl show-session "$sid" -p State --value 2>/dev/null || true)"
+    if [[ "$s_active" == "yes" && "$s_state" == "active" ]]; then
+        sess_ok=1
+        break
+    fi
+done < <(loginctl list-sessions --no-legend 2>/dev/null || true)
+if [[ "$sess_ok" -ne 1 ]]; then
+    echo "ERROR: No se encontró sesión loginctl activa (Active=yes, State=active) para ${U}." >&2
+    dump_diag
+    exit 1
+fi
+echo "[QEMU-LIVE] loginctl Active=yes State=active para ${U}: OK"
+
+# Verificar políticas Polkit personalizadas
+for action_id in \
+    org.local.linux-liviano-installer.run \
+    org.local.linux-liviano-updater.run \
+    org.local.whitelist-manager.run \
+    org.local.linux-liviano-maint.run; do
+    if ! pkaction --action-id "$action_id" >/dev/null 2>&1; then
+        echo "ERROR: Política Polkit no reconocida por pkaction: ${action_id}" >&2
+        dump_diag
+        exit 1
+    fi
+done
+echo "[QEMU-LIVE] pkaction (4 políticas personalizadas): OK"
+
+# Asegurar acceso al bus de sesión del usuario para consultar metadata GVFS con gio
+XDG_RUNTIME_DIR="/run/user/$(id -u "$U")"
+export XDG_RUNTIME_DIR
+if [[ -S "${XDG_RUNTIME_DIR}/bus" ]]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+fi
+
+# Verificar que el lanzador del Escritorio esté marcado como confiable (metadata::xfce-exe-checksum)
+desk_file="${H}/Escritorio/instalar-en-disco.desktop"
+if [[ ! -f "$desk_file" ]]; then
+    echo "ERROR: Falta ${desk_file}" >&2
+    exit 1
+fi
+expected_sha="$(sha256sum "$desk_file" | awk '{print $1}')"
+trust_ok=0
+for _try in $(seq 1 10); do
+    cur_sha="$(gio info -a metadata::xfce-exe-checksum "$desk_file" 2>/dev/null | awk -F': ' '/metadata::xfce-exe-checksum:/ {print $2; exit}' | tr -d '[:space:]' || true)"
+    if [[ -n "$cur_sha" && "$cur_sha" == "$expected_sha" ]]; then
+        trust_ok=1
+        break
+    fi
+    sleep 2
+done
+if [[ "$trust_ok" -ne 1 ]]; then
+    echo "ERROR: metadata::xfce-exe-checksum no coincide con SHA-256 en ${desk_file} (esperado=${expected_sha}, actual=${cur_sha:-vacio})." >&2
+    dump_diag
+    exit 1
+fi
+echo "[QEMU-LIVE] Lanzador del Escritorio confiable (gio checksum): OK"
+
+# Verificar como root (vía PTY sin exponer ROOT_PW en argv): polkitd agent registered + 0 errores rules + Tkinter X11
+python3 - <<'PYEOF'
+import os, pty, select, subprocess, sys, time
+
+root_pw = os.environ.pop("ROOT_PW", "")
+user = os.environ["U"]
+home = os.environ["H"]
+
+root_cmd = f"""
+set -euo pipefail
+echo "=== polkitd journal check ==="
+p_log="$(journalctl -u polkit --no-pager 2>/dev/null || true)"
+if echo "$p_log" | grep -qiE "(error|fail|syntax|invalid).*49-root-only-admin\\.rules|49-root-only-admin\\.rules.*(error|fail|syntax|invalid)"; then
+    echo "POLKIT_RULES_ERR:"
+    echo "$p_log" | grep -i "49-root-only-admin\\.rules" || true
+    exit 11
+fi
+if ! echo "$p_log" | grep -q "Registered Authentication Agent"; then
+    echo "NO_AGENT_REGISTERED:"
+    echo "$p_log" | tail -n 40
+    exit 12
+fi
+echo "[QEMU-LIVE] polkitd Registered Authentication Agent (0 errores rules): OK"
+
+echo "=== Tkinter X11 as root check ==="
+DISPLAY=:0 XAUTHORITY="{home}/.Xauthority" python3 -c "import tkinter as tk; r = tk.Tk(); r.update(); r.destroy(); print('[QEMU-LIVE] Tkinter X11 as root: OK')"
+
+echo "=== RAM & zRAM ==="
+free -m
+zramctl 2>/dev/null || true
+"""
+
+master_fd, slave_fd = pty.openpty()
+env = os.environ.copy()
+env["LC_ALL"] = "C"
+env["TERM"] = "dumb"
+proc = subprocess.Popen(
+    ["su", "-", "root", "-c", root_cmd],
+    stdin=slave_fd,
+    stdout=slave_fd,
+    stderr=slave_fd,
+    env=env,
+    close_fds=True,
+)
+os.close(slave_fd)
+
+buf = bytearray()
+sent_pw = False
+deadline = time.time() + 45
+while time.time() < deadline:
+    r, _, _ = select.select([master_fd], [], [], 0.25)
+    if r:
+        try:
+            chunk = os.read(master_fd, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if not sent_pw and b"Password:" in buf:
+            os.write(master_fd, (root_pw + "\n").encode("utf-8"))
+            sent_pw = True
+    elif proc.poll() is not None:
+        break
+
+os.close(master_fd)
+rc = proc.wait(timeout=10)
+out = buf.decode("utf-8", errors="replace").replace(root_pw, "***") if root_pw else buf.decode("utf-8", errors="replace")
+print(out)
+if rc != 0:
+    sys.exit(rc)
+PYEOF
+REMOTEOF
+
+    local b64_script
+    b64_script="$(printf '%s\n' "$remote_script" | base64 | tr -d '\n')"
+    if ! printf '%s\n' "$USB_ROOT_PASS" | sshpass -p "$TARGET_USER" ssh \
+        -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null \
+        -o LogLevel=ERROR \
+        -o ConnectTimeout=10 \
+        -p "$port" "${TARGET_USER}@127.0.0.1" \
+        "TARGET_USER='${TARGET_USER}' bash -c 'eval \"\$(printf %s ${b64_script} | base64 -d)\"'"; then
+        return 1
+    fi
+    log "QEMU live session check: OK."
+    return 0
+}
+
 run_qemu_boot_tests() {
     if [[ "$SKIP_QEMU_TEST" -eq 1 ]]; then
         log "Prueba QEMU omitida por --skip-qemu-test."
@@ -532,17 +753,22 @@ run_qemu_boot_tests() {
         -daemonize -pidfile "${WORK_DIR}/qemu-bios.pid"
 
     local bios_ok=0
+    local live_ok=0
     if wait_for_ssh_banner 22221 150; then
         bios_ok=1
         log "QEMU Legacy BIOS: OK (OpenSSH respondió)."
+        if verify_qemu_live_session 22221; then
+            live_ok=1
+        fi
     fi
-    if [[ -f "${WORK_DIR}/qemu-bios.pid" ]]; then
-        kill "$(cat "${WORK_DIR}/qemu-bios.pid")" >/dev/null 2>&1 || true
-        wait "$(cat "${WORK_DIR}/qemu-bios.pid")" >/dev/null 2>&1 || true
-    fi
+    stop_qemu_pidfile "${WORK_DIR}/qemu-bios.pid"
     if [[ "$bios_ok" -ne 1 ]]; then
         tail -n 40 "$bios_log" >&2 || true
         die "Falló la prueba de arranque QEMU Legacy BIOS."
+    fi
+    if [[ "$live_ok" -ne 1 ]]; then
+        tail -n 40 "$bios_log" >&2 || true
+        die "Falló la verificación en vivo de sesión XFCE/Polkit dentro de QEMU Legacy BIOS."
     fi
 
     # 2. Prueba UEFI (si OVMF está disponible)
@@ -574,10 +800,7 @@ run_qemu_boot_tests() {
             uefi_ok=1
             log "QEMU UEFI: OK (OpenSSH respondió)."
         fi
-        if [[ -f "${WORK_DIR}/qemu-uefi.pid" ]]; then
-            kill "$(cat "${WORK_DIR}/qemu-uefi.pid")" >/dev/null 2>&1 || true
-            wait "$(cat "${WORK_DIR}/qemu-uefi.pid")" >/dev/null 2>&1 || true
-        fi
+        stop_qemu_pidfile "${WORK_DIR}/qemu-uefi.pid"
         if [[ "$uefi_ok" -ne 1 ]]; then
             tail -n 40 "$uefi_log" >&2 || true
             die "Falló la prueba de arranque QEMU UEFI."

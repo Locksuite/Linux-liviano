@@ -357,6 +357,9 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertNotIn("enable_service_now lightdm.service", phase02)
         self.assertIn("systemctl enable lightdm.service", phase02)
         self.assertIn("lxpolkit.desktop", phase02)
+        self.assertIn("X-XFCE-Autostart-Override=true", phase02)
+        self.assertIn("NotShowIn=", phase02)
+        self.assertIn("libglib2.0-bin", phase02)
         self.assertIn("31-mouse.conf", phase02)
         self.assertIn("config-mouse", phase02)
         self.assertIn("asistente_kb.py", phase02)
@@ -454,6 +457,9 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("install_safe_video_grub_entry", phase08)
         self.assertIn("15_linux_liviano_safe_video", phase08)
         self.assertIn("nouveau.modeset=0", phase08)
+        self.assertIn("nomodeset nouveau.modeset=0", phase08)
+        self.assertIn("linux-liviano-trust-desktop", phase08)
+        self.assertIn("metadata::xfce-exe-checksum", phase08)
         self.assertIn("GRUB_TIMEOUT=4", phase08)
         self.assertIn("update-desktop-database", phase08)
         self.assertIn("tools/ui_theme.py", phase08)
@@ -466,6 +472,8 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("40_custom", backend)
         self.assertIn("commit=30", backend)
         self.assertIn("nouveau.modeset=0", backend)
+        self.assertIn("nomodeset nouveau.modeset=0", backend)
+        self.assertIn("--exclude=/usr/local/bin/linux-liviano-trust-desktop", backend)
         self.assertIn("GRUB_DISABLE_OS_PROBER", backend)
         self.assertIn("timeshift.json", backend)
         self.assertIn("machine-id", backend)
@@ -481,6 +489,7 @@ class TestRepoIntegrity(unittest.TestCase):
         phase01 = (REPO_ROOT / "scripts/01-base-energia.sh").read_text(encoding="utf-8")
         self.assertIn("configure_legacy_nvidia_safe_video", phase01)
         self.assertIn("nouveau.modeset=0", phase01)
+        self.assertIn("nomodeset", phase01)
 
         desktop = (REPO_ROOT / "tools/instalar-en-disco.desktop").read_text(encoding="utf-8")
         self.assertIn("Exec=pkexec /usr/local/bin/instalar-en-disco", desktop)
@@ -505,6 +514,9 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("sshd -t", upd_sh)
         self.assertIn("pre-update-", upd_sh)
         self.assertIn("restore_file_from_backup", upd_sh)
+        self.assertIn("lxpolkit.desktop", upd_sh)
+        self.assertIn("X-XFCE-Autostart-Override=true", upd_sh)
+        self.assertIn("repair_legacy_nvidia_grub_cmdline", upd_sh)
         self.assertNotIn("/etc/grub.d/40_custom", upd_sh)
         self.assertNotIn("chpasswd", upd_sh)
 
@@ -517,6 +529,7 @@ class TestRepoIntegrity(unittest.TestCase):
         verify_txt = (REPO_ROOT / "tests/verify.sh").read_text(encoding="utf-8")
         self.assertIn("actualizar-sistema", verify_txt)
         self.assertIn("org.local.linux-liviano-updater.policy", verify_txt)
+        self.assertIn("X-XFCE-Autostart-Override=true", verify_txt)
 
     def test_usb_image_builder_invariants(self) -> None:
         builder = (REPO_ROOT / "scripts/build-usb-image.sh").read_text(encoding="utf-8")
@@ -534,6 +547,8 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("type=ef", builder)
         self.assertIn("bootable", builder)
         self.assertIn("sfdisk --verify", builder)
+        self.assertIn("verify_qemu_live_session", builder)
+        self.assertIn("Registered Authentication Agent", builder)
 
         phase08 = (REPO_ROOT / "scripts/08-portable-usb.sh").read_text(encoding="utf-8")
         self.assertIn("DISK_PTTYPE", phase08)
@@ -555,6 +570,7 @@ class TestRepoIntegrity(unittest.TestCase):
         self.assertIn("gh release", wf)
         self.assertIn("debootstrap", wf)
         self.assertIn("fdisk", wf)
+        self.assertIn("sshpass", wf)
 
 
 if __name__ == "__main__":
